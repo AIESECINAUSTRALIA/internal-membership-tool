@@ -19,9 +19,15 @@ Normal users never see a link to it.
 
 1. Go to the Admin console address: the Membership Tool's address followed by
    `/admin/sign-in`.
-2. Sign in with your AIESEC account.
+2. Click **Sign in with EXPA** and sign in with your AIESEC EXPA account, the same one
+   you use for EXPA itself. You come back to the Admin console afterwards.
 3. You only get in if your **position** gives you admin access (for example, a position
    on the MC). Access is never given to a named person, and it ends when your term ends.
+   If your position doesn't give you access, you see "You don't have access to the
+   admin console" instead.
+
+If sign-in fails (for example, you cancelled on EXPA's page, or your account isn't an
+AIESEC one), the sign-in page tells you why. Try again from the same page.
 
 If you can't get in and you think you should, see guide 9 (recovering admin access).
 

@@ -8,6 +8,13 @@
 Written for a reader with no prior context. Anything marked **[verify]** is a price, limit or
 behaviour taken from research or a guess. Check it before relying on it.
 
+> **Changed 2026-11-30 (Tech Lead): showcase data.** Wherever this document says the
+> showcase runs on demo data (§1, §2, §6, §12, §16, §20), the decision is now: the showcase aims
+> for real data. At minimum that's real EXPA exchange numbers (aggregate counts, DEV-91).
+> Real member data may go onto **prod** once the gate in DEV-86 is met, with demo member
+> data as the fallback. **Dev still never holds real member data.** The cookie rule (one
+> `__session` cookie) and `Cache-Control: private, no-store` below are built (DEV-83).
+
 ---
 
 ## 1. Why we're doing this

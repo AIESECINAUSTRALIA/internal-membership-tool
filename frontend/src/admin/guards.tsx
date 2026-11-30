@@ -2,8 +2,8 @@
  * Route guards for the Admin console (spec §2A.2): its own entry point, kept separate
  * from `auth/guards.tsx`'s `RequireAllocated` tree. There is no separate identity
  * provider — "separate login" means a separate entry point and session that demands
- * the `admin_console` permission, still via the same managed Google sign-in (§9) and
- * the same `me` payload as the main app.
+ * the `admin_console` permission, still via the same EXPA sign-in (§9) and the same
+ * `me` payload as the main app.
  *
  * As with the main app's guards, these only decide what the UI SHOWS. The server
  * enforces access on every request and denies by default.

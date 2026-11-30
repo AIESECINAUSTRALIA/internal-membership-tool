@@ -1,7 +1,6 @@
-import { Button, Typography } from '@mui/material'
-import { useNavigate } from 'react-router-dom'
+import { Alert, Button, Typography } from '@mui/material'
 
-import { useAuth } from '../auth/authContext'
+import { useSignOut } from '../auth/useSignOut'
 import { AuthLayout } from '../layout/AuthLayout'
 
 /**
@@ -9,20 +8,19 @@ import { AuthLayout } from '../layout/AuthLayout'
  * term has ended (spec §2A.3, §9). The message is fixed wording from the spec.
  */
 export function NotAllocatedPage() {
-  const { signOut } = useAuth()
-  const navigate = useNavigate()
-
-  const handleSignOut = async () => {
-    await signOut()
-    navigate('/sign-in', { replace: true })
-  }
+  const signOut = useSignOut('/sign-in')
 
   return (
     <AuthLayout>
       <Typography variant="displaySm" component="h1" sx={{ mb: 4, textWrap: 'balance' }}>
         You have not been allocated yet, please contact someone in your EB or MC
       </Typography>
-      <Button variant="outlined" color="primary" size="large" onClick={handleSignOut}>
+      {signOut.error && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          {signOut.error}
+        </Alert>
+      )}
+      <Button variant="outlined" color="primary" size="large" onClick={signOut.signOut}>
         Sign out
       </Button>
     </AuthLayout>

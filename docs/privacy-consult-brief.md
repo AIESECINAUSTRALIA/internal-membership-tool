@@ -7,9 +7,12 @@
 > position" is the **dev team's** working assumption, not an adviser's view. Each answer
 > stays *pending* until the adviser gives it in writing.
 >
-> **Deadline:** before the v1 cutover (DEV-90, mid-January 2027), when real member data
-> first enters the tool. The December showcase uses made-up data only, so it doesn't
-> need the consult.
+> **Deadline:** as soon as possible, and no later than the v1 cutover (DEV-90, mid-January
+> 2027). **Changed 2026-11-30:** the Tech Lead decided the December showcase may hold real
+> member data on prod, before this consult has happened, and accepted that risk (see
+> DEV-86 in `tickets_sprint_6.md`). Until the adviser answers, the showcase loads no
+> custom-field values (Q9, sensitive information). Q11 (privacy policy and collection
+> notice) is the most urgent question to settle.
 >
 > **Owner:** the Tech Lead, with national leadership. This is a coordination task. It
 > isn't for one developer to decide (see the DEV-64 ticket).

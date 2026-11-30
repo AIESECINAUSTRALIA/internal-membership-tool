@@ -32,7 +32,7 @@ from app.core.sessions import (
 from app.models.membership import Membership, Team
 from app.models.org import LC, Function, Position
 from app.models.person import SIGN_IN_BLOCKED, Person, PersonStatus
-from app.repositories.membership import get_active_memberships_for_person
+from app.repositories.membership import get_active_memberships_for_person, position_payload
 from app.repositories.team import get_current_teams_for_memberships
 from app.schemas.me import (
     LcOut,
@@ -43,11 +43,23 @@ from app.schemas.me import (
     PersonOut,
     TeamOut,
 )
+from app.schemas.membership import PositionRef
 
 router = APIRouter(tags=["auth"])
 
+# The ONE cookie this API uses, for both stages of a sign-in:
+#
+# 1. During sign-in it holds the *pending* token (set by `/auth/login`).
+# 2. After a successful callback it is replaced with the *active* session token.
+#
+# Why one cookie and why this name: on GCP, Firebase Hosting forwards `/api/**` to
+# Cloud Run and strips every cookie except one called `__session` (Firebase docs,
+# "Manage cache behavior"). A second cookie (we used to have `__oauth_pending`)
+# never reaches the callback there, so every sign-in would fail as "expired".
+#
+# Reusing the name is safe: `get_valid_session` only accepts rows with a person, so
+# a pending token in this cookie never authenticates an API request.
 COOKIE_NAME = "__session"
-PENDING_COOKIE_NAME = "__oauth_pending"
 
 # Where a failed sign-in sends the browser. The callback is a page the browser
 # visits, not an API call, so it must always end on a frontend page rather than a
@@ -61,7 +73,7 @@ SIGN_IN_PATH = "/sign-in"
 
 class SignInError:
     """The `?error=` values the frontend understands. Keep in sync with
-    `frontend/src/pages/SignInPage.tsx`."""
+    `frontend/src/auth/signInErrors.ts`."""
 
     DENIED = "denied"  # the user cancelled on EXPA's page
     EXPIRED = "expired"  # missing or stale state/cookie: start again
@@ -135,12 +147,12 @@ def _fail_sign_in(
 
     url = f"{_frontend_url(SIGN_IN_PATH)}?{urlencode({'error': reason})}"
     response = RedirectResponse(url, status_code=302)
-    response.delete_cookie(PENDING_COOKIE_NAME, path="/")
+    response.delete_cookie(COOKIE_NAME, path="/")
     return response
 
 
 @router.get("/auth/login")
-def login(db: DbSession) -> RedirectResponse:
+def login(request: Request, db: DbSession) -> RedirectResponse:
     """Start sign-in: remember this browser, then send it to EXPA."""
     settings = get_settings()
     oauth = ExpaOAuthClient(settings)
@@ -149,15 +161,20 @@ def login(db: DbSession) -> RedirectResponse:
     if not settings.expa_client_id or not settings.expa_client_secret:
         raise HTTPException(status_code=503, detail="EXPA authentication is not configured")
 
+    # The pending token is about to overwrite the cookie. If it held an active
+    # session, end that session now, so it can't stay usable in the database
+    # after the browser has forgotten it.
+    existing_token = request.cookies.get(COOKIE_NAME)
+    if existing_token:
+        existing = get_valid_session(db, existing_token)
+        if existing is not None:
+            revoke_session(db, existing)
+
     _, pending_token, state = create_pending_session(db, ttl_hours=1)
 
     response = RedirectResponse(oauth.authorization_url(state), status_code=302)
-    _set_session_cookie(
-        response,
-        PENDING_COOKIE_NAME,
-        pending_token,
-        3600,
-    )
+    # One hour to finish signing in on EXPA's page, the same as the pending row.
+    _set_session_cookie(response, COOKIE_NAME, pending_token, 3600)
     return response
 
 
@@ -207,7 +224,8 @@ def callback(
     database and EXPA calls below don't stall other requests.
     """
     settings = get_settings()
-    pending_token = request.cookies.get(PENDING_COOKIE_NAME)
+    # Set by `/auth/login`. See COOKIE_NAME for why it shares the session's name.
+    pending_token = request.cookies.get(COOKIE_NAME)
 
     if error:
         return _fail_sign_in(db, pending_token, SignInError.DENIED)
@@ -273,8 +291,8 @@ def callback(
         db.rollback()
         raise
 
+    # Replaces the pending token in the same cookie with the active session token.
     response = RedirectResponse(_frontend_url("/"), status_code=302)
-    response.delete_cookie(PENDING_COOKIE_NAME, path="/")
     _set_session_cookie(response, COOKIE_NAME, token, settings.session_ttl_hours * 3600)
     return response
 
@@ -289,7 +307,6 @@ def logout(request: Request, db: DbSession) -> Response:
 
     response = Response(status_code=204)
     response.delete_cookie(COOKIE_NAME, path="/")
-    response.delete_cookie(PENDING_COOKIE_NAME, path="/")
     return response
 
 
@@ -332,7 +349,7 @@ def _membership_out(db: Session, membership: Membership, teams: dict[int, Team])
 
     return MembershipOut(
         id=membership.id,
-        position=LookupOut(key=position.key, label=position.label),
+        position=PositionRef(**position_payload(position, lc)),
         function=LookupOut(key=function.key, label=function.label) if function else None,
         lc=LcOut(
             id=lc.id,

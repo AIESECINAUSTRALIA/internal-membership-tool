@@ -1,7 +1,7 @@
 """The whole sign-in path, end to end (spec §9, §3.2, §8.4).
 
-Each test starts from a signed access token, as the browser would send it after
-Google sign-in, and goes through the real API and database:
+Exercises EXPA sign-in and server-side session handling through the real API
+and database, with EXPA's external endpoints stubbed out:
 
     token → verify → email → person → active memberships → permissions
                                                         → one audit entry per sign-in
@@ -122,6 +122,40 @@ def test_lcvp_sign_in_returns_the_lcvp_permissions(
     assert permissions == _expected_permissions("lcvp")
     assert {"resource": "membership", "action": "view", "scope": "lc"} in permissions
     assert {"resource": "membership", "action": "edit", "scope": "function"} in permissions
+
+
+def test_me_sends_the_position_settings_from_the_database(
+    client: TestClient, db_session: Session, lc: LC
+) -> None:
+    """The frontend's guards and Home chart read rank, level and the president
+    exception from `/me`, so they must come from the `position` table, which admins
+    edit, not from a list built into the frontend."""
+    person, _ = _person_in(
+        db_session,
+        email="test_flow_settings@aiesec.net",
+        lc=lc,
+        position_key="test_flow_custom",
+        rank=3,
+    )
+
+    sign_in_as(client, db_session, person)
+    position = client.get("/api/v1/me").json()["memberships"][0]["position"]
+
+    assert position["key"] == "test_flow_custom"
+    assert position["rank"] == 3
+    assert position["level"] == "lc"
+    assert position["canAddSameRank"] is False
+    # Every field the frontend's `Position` type needs is present.
+    assert set(position) == {
+        "key",
+        "label",
+        "level",
+        "rank",
+        "canAddSameRank",
+        "presidential",
+        "homeChartScope",
+        "holdsTeam",
+    }
 
 
 def test_two_memberships_give_the_union_with_the_widest_scope(

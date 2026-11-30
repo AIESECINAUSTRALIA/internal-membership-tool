@@ -3,6 +3,12 @@ import { createContext, useContext } from 'react'
 import type { Actor } from './permissions'
 import type { Me } from '../api/types'
 
+export interface SignInOptions {
+  /** EXPA only: where to go once the browser comes back signed in, e.g. `/admin`.
+   * Left out: the person lands on `/`. See `auth/returnTo.ts`. */
+  returnTo?: string
+}
+
 export interface AuthState {
   /** 'loading' until the first `getMe()` answers. */
   status: 'loading' | 'ready'
@@ -15,7 +21,9 @@ export interface AuthState {
   /** Why the last sign-in attempt failed (e.g. not an AIESEC account), shown on the
    * sign-in page. Null when there is nothing to report. */
   error: string | null
-  signIn: () => Promise<void>
+  signIn: (options?: SignInOptions) => Promise<void>
+  /** Throws if the backend could not end the session: use `useSignOut`, which shows
+   * an error instead of silently leaving the person signed in. */
   signOut: () => Promise<void>
   /** Replace `me` after an edit, so every page sees the new values. */
   setMe: (me: Me) => void
