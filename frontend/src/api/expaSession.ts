@@ -8,12 +8,16 @@
 import type { FunctionRef, Lc, Me, MembershipView, Position } from './types'
 import type { Api } from './types'
 
-
 export interface ExpaSessionOptions {
+  /** The API origin. '' = same origin (the Vite proxy locally, Firebase Hosting deployed). */
   apiUrl: string
   fetch?: typeof fetch
+  /** How to send the browser to EXPA. Tests pass a fake. */
   navigate?: (url: string) => void
+  /** Only used if `/me` sends a position without its settings (an older backend).
+   * Defaults to `base.getReferenceData()`. */
   getPositions?: () => Promise<Position[]>
+  /** Lets the HTTP layer report a 401 (see `sessionEvents.ts`). */
   subscribeToSessionChanges?: (listener: () => void) => () => void
 }
 
@@ -23,18 +27,11 @@ export interface ExpaSessionOptions {
  * The backend handles OAuth and issues an HttpOnly session cookie.
  * The frontend never receives or stores EXPA access tokens.
  */
-export function withExpaSession(
-  base: Api,
-  options: ExpaSessionOptions,
-): Api {
+export function withExpaSession(base: Api, options: ExpaSessionOptions): Api {
   const apiUrl = options.apiUrl.replace(/\/+$/, '')
   const fetcher = options.fetch ?? globalThis.fetch
-  const navigate =
-    options.navigate ?? ((url: string) => window.location.assign(url))
-
-  const getPositions =
-    options.getPositions ??
-    (async () => (await base.getReferenceData()).positions)
+  const navigate = options.navigate ?? ((url: string) => window.location.assign(url))
+  const getPositions = options.getPositions ?? (async () => (await base.getReferenceData()).positions)
 
   return {
     ...base,
@@ -46,6 +43,7 @@ export function withExpaSession(
         cache: 'no-store',
       })
 
+      // No session, or it expired or was revoked: back to the sign-in page (§9).
       if (response.status === 401) {
         return null
       }
@@ -55,7 +53,12 @@ export function withExpaSession(
       }
 
       const body: MeResponse = await response.json()
-      return meFromResponse(body, await getPositions())
+
+      // Only fetch the fallback list when a position actually needs it.
+      const needsFallback = body.memberships.some((m) => !hasSettings(m.position))
+      const positions = needsFallback ? await getPositions() : []
+
+      return meFromResponse(body, positions)
     },
 
     async signIn() {
@@ -86,6 +89,11 @@ interface LookupResponse {
   label: string
 }
 
+/** A position as `/me` sends it: the same fields as the frontend's `Position`
+ * (`PositionRef` in backend/app/schemas/membership.py). The settings are optional
+ * only so an older backend that sent just key and label still works. */
+type PositionResponse = LookupResponse & Partial<Omit<Position, 'key' | 'label'>>
+
 export interface MeResponse {
   email: string
   person: {
@@ -96,7 +104,7 @@ export interface MeResponse {
   } | null
   memberships: {
     id: number
-    position: LookupResponse
+    position: PositionResponse
     function: LookupResponse | null
     lc: {
       id: number
@@ -115,10 +123,10 @@ export interface MeResponse {
 /**
  * Turns the backend's answer into the frontend's `Me`.
  *
- * Positions are looked up by `key` in `positions` (the reference data), because the
- * frontend's `Position` carries fields the backend schema doesn't have yet (level, the
- * spec's rank order, ...; see docs/data-model.md "Known differences"). An unknown key
- * gets the most restrictive defaults.
+ * Positions come from the backend, with the settings admins edit on the Positions &
+ * functions screen (rank, level, president exception). If a position arrives without
+ * them (an older backend), it is looked up by `key` in `positions`, and an unknown
+ * key gets the most restrictive defaults.
  *
  * If the backend returns no person, the resulting `Me` has no memberships,
  * so the guards show the not-allocated page (§9). Initial sign-ins without
@@ -126,28 +134,40 @@ export interface MeResponse {
  */
 export function meFromResponse(body: MeResponse, positions: Position[]): Me {
   const [firstWord = '', ...rest] = (body.person?.full_name ?? '').trim().split(/\s+/)
-  return {
-    person: body.person
-      ? {
-          id: String(body.person.id),
-          firstName: body.person.preferred_name ?? firstWord,
-          lastName: rest.join(' '),
-          email: body.person.aiesec_email,
-        }
-      : { id: '', firstName: body.email.split('@')[0], lastName: '', email: body.email },
-    memberships: body.memberships.map((m): MembershipView => {
-      const lc: Lc = {id: String(m.lc.id), name: m.lc.name, type: m.lc.type === 'MC' ? 'mc' : 'lc', state: m.lc.state, active: m.lc.active,}
-      const fn: FunctionRef | null = m.function ? { key: m.function.key, label: m.function.label } : null
-      return {
-        id: String(m.id),
-        position: positions.find((p) => p.key === m.position.key) ?? unknownPosition(m.position, lc),
-        function: fn,
-        lc,
-        team: m.team ? { id: String(m.team.id), name: m.team.name } : null,
-        startDate: m.start_date,
-        endDate: m.end_date,
+
+  const person = body.person
+    ? {
+        id: String(body.person.id),
+        firstName: body.person.preferred_name ?? firstWord,
+        lastName: rest.join(' '),
+        email: body.person.aiesec_email,
       }
-    }),
+    : { id: '', firstName: body.email.split('@')[0], lastName: '', email: body.email }
+
+  const memberships = body.memberships.map((m): MembershipView => {
+    const lc: Lc = {
+      id: String(m.lc.id),
+      name: m.lc.name,
+      type: m.lc.type === 'MC' ? 'mc' : 'lc',
+      state: m.lc.state,
+      active: m.lc.active,
+    }
+    const fn: FunctionRef | null = m.function ? { key: m.function.key, label: m.function.label } : null
+
+    return {
+      id: String(m.id),
+      position: positionFromResponse(m.position, lc, positions),
+      function: fn,
+      lc,
+      team: m.team ? { id: String(m.team.id), name: m.team.name } : null,
+      startDate: m.start_date,
+      endDate: m.end_date,
+    }
+  })
+
+  return {
+    person,
+    memberships,
     // Permissions are resolved by the backend across active memberships (spec §3).
     // An empty list grants no permissions.
     permissions: body.permissions.map((p) => ({
@@ -156,6 +176,34 @@ export function meFromResponse(body: MeResponse, positions: Position[]): Me {
       scope: p.scope as Me['permissions'][number]['scope'],
     })),
   }
+}
+
+/** True when the backend sent every setting the frontend's `Position` needs. */
+function hasSettings(position: PositionResponse): position is Position {
+  return (
+    position.level !== undefined &&
+    position.rank !== undefined &&
+    position.canAddSameRank !== undefined &&
+    position.presidential !== undefined &&
+    position.homeChartScope !== undefined &&
+    position.holdsTeam !== undefined
+  )
+}
+
+function positionFromResponse(position: PositionResponse, lc: Lc, positions: Position[]): Position {
+  if (hasSettings(position)) {
+    return {
+      key: position.key,
+      label: position.label,
+      level: position.level,
+      rank: position.rank,
+      canAddSameRank: position.canAddSameRank,
+      presidential: position.presidential,
+      homeChartScope: position.homeChartScope,
+      holdsTeam: position.holdsTeam,
+    }
+  }
+  return positions.find((p) => p.key === position.key) ?? unknownPosition(position, lc)
 }
 
 function unknownPosition(position: LookupResponse, lc: Lc): Position {

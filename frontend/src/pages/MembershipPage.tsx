@@ -64,8 +64,8 @@ export function MembershipPage() {
       (page) => {
         if (!cancelled) setResult({ key: queryKey, page })
       },
-      // Show an error instead of loading forever (e.g. real Google sign-in while the
-      // member list still comes from the mock, docs/auth.md).
+      // Show an error instead of loading forever (e.g. the backend can't be reached,
+      // or real EXPA sign-in while some page data is still mock-only, docs/auth.md).
       () => {
         if (!cancelled) setResult({ key: queryKey, page: { rows: [], total: 0 }, failed: true })
       },

@@ -1,10 +1,11 @@
-import { Avatar, Box, Divider, IconButton, Menu, MenuItem, Typography } from '@mui/material'
+import { Alert, Avatar, Box, Divider, IconButton, Menu, MenuItem, Snackbar, Typography } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import { useState } from 'react'
-import { Link as RouterLink, useNavigate } from 'react-router-dom'
+import { Link as RouterLink } from 'react-router-dom'
 
 import { useAuth } from '../auth/authContext'
 import { actingMembership } from '../auth/permissions'
+import { useSignOut } from '../auth/useSignOut'
 import { fullName, roleLabel } from '../lib/labels'
 import { HEADER_HEIGHT } from '../layout/Sidebar'
 
@@ -23,8 +24,8 @@ function useContextLine(): string {
  * for "Profile", which is a main-app page (spec §2A.9), not part of the console.
  */
 export function AdminHeader({ onMenuClick }: { onMenuClick: () => void }) {
-  const { me, signOut } = useAuth()
-  const navigate = useNavigate()
+  const { me } = useAuth()
+  const signOut = useSignOut('/admin/sign-in')
   const contextLine = useContextLine()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
 
@@ -34,8 +35,7 @@ export function AdminHeader({ onMenuClick }: { onMenuClick: () => void }) {
 
   const handleSignOut = async () => {
     setAnchor(null)
-    await signOut()
-    navigate('/admin/sign-in', { replace: true })
+    await signOut.signOut()
   }
 
   return (
@@ -92,6 +92,12 @@ export function AdminHeader({ onMenuClick }: { onMenuClick: () => void }) {
         </MenuItem>
         <MenuItem onClick={handleSignOut}>Sign out</MenuItem>
       </Menu>
+      {/* No auto-hide: an error stays until the person closes it (WCAG 2.2.1). */}
+      <Snackbar open={signOut.error !== null} onClose={signOut.clearError}>
+        <Alert severity="error" onClose={signOut.clearError}>
+          {signOut.error}
+        </Alert>
+      </Snackbar>
     </Box>
   )
 }

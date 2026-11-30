@@ -1,4 +1,3 @@
-
 /**
  * Notifies the authentication provider when the backend rejects a session.
  *

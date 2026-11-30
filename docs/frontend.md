@@ -11,7 +11,11 @@ frontend/src/
   api/types.ts          Every shape the UI knows about the server, and the one `Api` interface.
   api/index.ts          THE swap point: chooses the mock or the real backend.
   api/expaSession.ts    Real EXPA sign-in + GET /api/v1/me + sign-out. See docs/auth.md.
-  api/sessionEvents.ts Notifies the auth provider when the backend rejects a session.
+  api/sessionEvents.ts  Notifies the auth provider when the backend rejects a session.
+  auth/signInErrors.ts  The messages for `?error=` codes, shared by both sign-in pages.
+  auth/returnTo.ts      Where to go after EXPA sign-in (today: back to the Admin console).
+  auth/ResumeSignIn.tsx Acts on returnTo when the browser comes back from EXPA.
+  auth/useSignOut.ts    Sign out, with an error message if the backend refuses.
   api/mock/             In-memory fake server (seed data, rules). Delete when the backend is real.
   auth/permissions.ts   Pure functions: permission gating and the hierarchy rule (§3.4).
   auth/guards.tsx       Route guards, driven by the signed-in person's `me` payload.
@@ -119,18 +123,19 @@ Where the data comes from in `expa` mode (`api/index.ts`, ticket DEV-0043):
 |---|---|
 | `listMembers`, `addMember`, `getMembershipDetail`, `extendTerm`, `moveToTeam` | real backend (`api/http/httpApi.ts`) |
 | `getReferenceData` | LCs, terms and teams (only teams whose term hasn't ended) from the backend, with real database ids; positions and functions from the mock |
-| `getMe`, `signIn`, `signOut` | EXPA sign-in and the backend's session cookie (`api/expaSession.ts`) |
+| `getMe`, `signIn`, `signOut` | EXPA sign-in and the backend's session cookie (`api/expaSession.ts`). The signed-in person's own positions come from `/me` with their settings from the database, not from the mock |
 | `getMyCustomFields`, `updateMyCustomFields`, `getMyMembershipHistory` | real backend (Profile, DEV-0045) |
 | Admin People and Memberships methods | real backend (DEV-47) |
 | everything else | mock, until its backend endpoints exist |
 
 In `mock` mode every method comes from the mock and the backend is never called.
 
-> **Known gap:** positions and functions come from the mock, and their keys only partly
-> match the backend seeds. Today only the `ogv` and `bd` functions exist on both sides,
-> and the MC positions are missing from the seeds (`docs/data-model.md`, "Known
-> differences"). Until the schema-alignment ticket fixes the seeds, Add member against
-> the real backend only works for those functions.
+> **Known gap:** the position and function *lists* (Add member, the admin Positions &
+> functions screen) come from the mock, although the backend now has
+> `GET /api/v1/positions` and `/api/v1/functions` (DEV-0049). Their keys only partly
+> match the backend's: today only the `ogv` and `bd` functions exist on both sides
+> (`docs/data-model.md`, "Known differences"). Until those screens are wired to the
+> backend, Add member against the real backend only works for those functions.
 
 Failures from the real backend: the write methods (`addMember`, `extendTerm`,
 `moveToTeam`) never throw; they return `{ status: 'rejected', message }` with a
@@ -154,6 +159,16 @@ page translates the reason into a message, including the fixed not-allocated
 wording from spec §2A.3. A person who has no active membership at sign-in never
 gets a session. The not-allocated page is still used when an existing signed-in
 person no longer has an active membership. See `docs/auth.md` for the error codes.
+
+**The Admin console uses the same EXPA sign-in.** `/admin/sign-in` shows the same
+"Sign in with EXPA" button, and asks to come back to `/admin` afterwards
+(`auth/returnTo.ts`, `auth/ResumeSignIn.tsx`). The `admin_console:view` permission
+then decides whether the person sees the console. A failed sign-in shows its message on
+the admin page. See `docs/auth.md`, "Returning to the Admin console".
+
+**A failed sign-out says so.** If `POST /api/v1/auth/logout` fails, the person is still
+signed in, so `auth/useSignOut.ts` shows "We could not sign you out" and leaves them
+where they are.
 
 ## Signing in as a different role (development only)
 

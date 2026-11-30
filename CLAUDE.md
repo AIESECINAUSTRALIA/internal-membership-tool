@@ -132,9 +132,16 @@ The next tranche of backend work — schema alignment, the permission matrix, th
 update or clear it as tickets land.
 
 **Deployment and EXPA sign-in** are ticketed in `tickets_sprint_6.md`. The target is a
-**showcase in the second week of December 2026** on prod with demo data, then v1 with
-real data about a month later. The showcase must never hold real member data, and a mock
-sign-in must never be enabled on a deployed environment. The EXPA developer guides
+**showcase in the second week of December 2026** on prod, then v1 about a month later.
+
+**Showcase data (Tech Lead decision, 2026-11-30, replaces "demo data only"):** the
+showcase aims to run on **real data**. At minimum it shows **real EXPA exchange numbers**:
+aggregate counts per LC from EXPA's Analytics API, with no personal data (DEV-91). Real
+member data (people, memberships) may go onto **prod only**, and only once the gate in
+DEV-86 is met. Demo member data is the fallback. The Tech Lead has accepted the risk of
+holding real member data before the security audit (DEV-68) and the privacy consult
+(DEV-64) are done; DEV-86 lists what that covers. **Dev never holds real member data.**
+A mock sign-in must never be enabled on a deployed environment. The EXPA developer guides
 (`12. Dev guides/`) are AIESEC International's material and stay **out of git**.
 
 ### Frontend standards

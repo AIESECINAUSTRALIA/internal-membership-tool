@@ -39,7 +39,11 @@ class TeamOut(BaseModel):
 
 class MembershipOut(BaseModel):
     id: int
-    position: LookupOut
+    # The full position, with the settings admins edit (rank, level, president
+    # exception) read from the `position` table. The frontend uses these for its
+    # guards and the Home chart, so a position an admin adds works straight away.
+    # Same shape as `/me/memberships` (`PositionRef`).
+    position: PositionRef
     function: LookupOut | None
     lc: LcOut
     team: TeamOut | None

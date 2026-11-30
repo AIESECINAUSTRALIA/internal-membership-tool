@@ -198,23 +198,34 @@ Then fill in `.env`:
   URL and whether cookies are marked Secure; `FRONTEND_ORIGIN` is where the
   browser lands after sign-in. See [`docs/auth.md`](auth.md) for the full list
   and what each setting does.
-- **Frontend sign-in mode** (`VITE_AUTH_MODE`) — leave it at `mock` to use
-  the development sign-in with no EXPA credentials at all. Set it to `expa`
-  for real EXPA sign-in; that needs the one-time setup in
-  [`docs/auth.md`](auth.md), including a registered HTTPS callback URL.
-  The default local HTTP stack is not enough for live EXPA sign-in.
+- **Frontend sign-in mode** (`VITE_AUTH_MODE`) — leave it at `mock`. Local
+  development always uses the development sign-in, with no EXPA credentials.
+- **EXPA settings** (`EXPA_CLIENT_ID`, `EXPA_CLIENT_SECRET`) — leave them
+  empty. `/auth/login` then answers 503, which is expected locally.
+
+**Why there is no live EXPA sign-in on your laptop.** EXPA only accepts
+`https://` redirect URIs, so it can't send the browser back to
+`http://localhost:8000/api/v1/auth/callback`. Live EXPA sign-in is tested on
+the dev environment (`members-dev.aiesecaustralia.org`, against EXPA staging).
+Locally, the automated tests cover the sign-in code with EXPA stubbed out
+(`make test`). See [`docs/auth.md`](auth.md), "EXPA backend setup".
 
 ### Where the real values live
 
 Per `docs/external-services.md`, the org's secret store is **Bitwarden**, with
 access granted by role via the MC.
 
-- Dev / staging Supabase keys for this project live in a **shared Bitwarden
-  collection** scoped to the dev team.
-- A new contributor gets Bitwarden access when they join, opens that
-  collection, and copies the values into their local `.env`.
-- Never paste secret values into Slack, Jira, PR descriptions, commit
-  messages, or screenshots. If one leaks there, rotate it (see below).
+- The EXPA developer applications' Application UID and Secret (staging and
+  production, registered from the shared MC EXPA account, DEV-77) live in a
+  **shared Bitwarden collection** scoped to the dev team. Local development
+  doesn't need them. They are set on the deployed environments (see below).
+- A new contributor gets Bitwarden access when they join.
+- **Never put production credentials in a local `.env`.**
+- Never paste secret values, or EXPA access tokens, into Slack, Jira, PR
+  descriptions, commit messages, screenshots, AI chat tools or a shell command
+  line (it is saved in your shell history). If one leaks there, rotate it (see
+  below). In EXPA, invalidate a leaked access token, or generate a new secret,
+  on the developer application's page.
 
 ### How each run mode reads `.env`
 
@@ -234,9 +245,8 @@ access granted by role via the MC.
 
 ### Deployed environments
 
-> **Changing.** Deployment is moving to Google Cloud (decided 2026-11-09; design:
-> `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`). The table below is the
-> target. Supabase and Vercel are being retired and should not get new secrets.
+Deployment is on Google Cloud (design:
+`docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`).
 
 Real secrets are **never** stored in a file in a deployed environment:
 
@@ -261,7 +271,9 @@ How it's enforced:
   served by Firebase Hosting) always uses real EXPA sign-in
   (`frontend/src/api/authMode.ts`). Even setting `VITE_AUTH_MODE=mock` explicitly
   cannot turn on the development sign-in in a production build. The dev server
-  and tests default to `mock`; they can opt into `expa` for real sign-in.
+  and tests default to `mock`. Setting `VITE_AUTH_MODE=expa` on the dev server
+  only helps with an HTTPS setup that EXPA can redirect to (see "Why there is no
+  live EXPA sign-in on your laptop" above).
 - **Backend:** there is no sign-in stub. Every protected API request needs a
   valid server-side session, established after a successful EXPA sign-in.
   The backend checks the EXPA account's email against `ALLOWED_EMAIL_DOMAINS`

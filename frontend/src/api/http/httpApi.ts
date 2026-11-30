@@ -86,7 +86,6 @@ export interface HttpApiOptions {
   onUnauthorized?: () => void
 }
 
-
 // ---------------------------------------------------------------------------
 // HTTP helpers
 // ---------------------------------------------------------------------------
@@ -119,7 +118,6 @@ interface Transport {
   patch<T>(path: string, body: unknown): Promise<T>
   get<T>(path: string): Promise<T>
 }
-
 
 function createTransport(options: HttpApiOptions): Transport {
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '')
@@ -226,11 +224,13 @@ export function createHttpApi(options: HttpApiOptions): Api {
 
     /**
      * LCs, terms and teams come from the backend, so their ids are real database
-     * ids. Positions and functions still come from the fallback: the backend has no
-     * endpoint for them yet. KNOWN GAP: the mock's keys and the backend seeds only
-     * partly agree (functions: only `ogv` and `bd` match today; the MC positions are
-     * missing from the seeds). See docs/data-model.md "Known differences"; the
-     * schema-alignment ticket fixes the seeds.
+     * ids. Positions and functions still come from the fallback (the mock), even
+     * though the backend now has `GET /api/v1/positions` and `/api/v1/functions`
+     * (DEV-0049): the admin Positions & functions screen and Add member's lists are
+     * not wired to them yet. KNOWN GAP: the mock's keys and the backend's only partly
+     * agree (functions: only `ogv` and `bd` match today). See docs/data-model.md
+     * "Known differences". The signed-in person's own positions are NOT affected:
+     * `/me` sends them with their settings from the database (api/expaSession.ts).
      */
     async getReferenceData(): Promise<ReferenceData> {
       const [fromBackend, local] = await Promise.all([

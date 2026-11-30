@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 
 import { AdminApp } from './admin/AdminApp'
 import { RedirectIfSignedIn, RequireAllocated, RequirePermission, RequireUnallocated } from './auth/guards'
+import { ResumeSignIn } from './auth/ResumeSignIn'
 import { PageMessage } from './components/PageMessage'
 import { AppShell } from './layout/AppShell'
 import { DataPage } from './pages/DataPage'
@@ -32,8 +33,20 @@ const notAvailable = (
  *
  * `/admin/*` is the Admin console (spec §2A.2): a separate area with its own guard
  * tree, entirely apart from `RequireAllocated` below — see `admin/AdminApp.tsx`.
+ *
+ * `ResumeSignIn` sits outside the routes: after EXPA sign-in it sends the person back
+ * to the Admin console if that is where they started (see `auth/returnTo.ts`).
  */
 export default function App() {
+  return (
+    <>
+      <ResumeSignIn />
+      <AppRoutes />
+    </>
+  )
+}
+
+function AppRoutes() {
   return (
     <Routes>
       <Route path="/admin/*" element={<AdminApp />} />

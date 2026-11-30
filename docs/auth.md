@@ -29,7 +29,7 @@ Browser                    Our API (FastAPI)                 EXPA / GIS
    | GET /api/v1/auth/login       |                               |
    |----------------------------->|                               |
    |                  create pending session + OAuth state         |
-   |<----- __oauth_pending cookie + redirect to EXPA ------------|
+   |<----- __session cookie (pending) + redirect to EXPA --------|
    |------------------------------------------------------------->|
    |                       EXPA sign-in                            |
    |<---------------- redirect to /api/v1/auth/callback ----------|
@@ -51,10 +51,18 @@ Browser                    Our API (FastAPI)                 EXPA / GIS
    |<--- person, memberships, permissions ------------------------|
 ```
 
-The pending cookie and OAuth state are separate random values. Only their
-SHA-256 hashes are stored. Both must match before the callback can continue,
-and the state is consumed before contacting EXPA so the same callback cannot
-be replayed.
+The pending token (in the cookie) and the OAuth state are separate random
+values. Only their SHA-256 hashes are stored. Both must match before the
+callback can continue, and the state is consumed before contacting EXPA so
+the same callback cannot be replayed.
+
+**One cookie, `__session`, for both stages.** During sign-in it holds the
+pending token; a successful callback replaces it with the active session
+token. Firebase Hosting forwards only a cookie with exactly this name to
+Cloud Run and strips the rest, so a separate pending cookie would never reach
+the callback on a deployment. A pending token in `__session` can't be used to
+call the API: `get_valid_session` only accepts rows linked to a person.
+Starting a new sign-in revokes the active session the cookie held before.
 
 Where the code lives:
 
@@ -75,9 +83,13 @@ Where the code lives:
 | Cookie-based HTTP requests | `frontend/src/api/http/httpApi.ts` |
 | Session-expiry notifications | `frontend/src/api/sessionEvents.ts` |
 | Signed-in person and session state | `frontend/src/auth/AuthProvider.tsx` |
-| Sign-in page and callback error messages | `frontend/src/pages/SignInPage.tsx` |
+| Sign-in pages | `frontend/src/pages/SignInPage.tsx`, `frontend/src/admin/AdminSignInPage.tsx` |
+| Callback error messages | `frontend/src/auth/signInErrors.ts` |
+| Returning to the Admin console after sign-in | `frontend/src/auth/returnTo.ts`, `frontend/src/auth/ResumeSignIn.tsx` |
+| Sign-out with error handling | `frontend/src/auth/useSignOut.ts` |
 | Choosing the mock or real API | `frontend/src/api/index.ts` |
-| Frontend route guards | `frontend/src/auth/guards.tsx` |
+| Frontend route guards | `frontend/src/auth/guards.tsx`, `frontend/src/admin/guards.tsx` |
+| No caching of API responses | `backend/app/main.py` (`no_shared_caching`) |
 | Local API proxy | `frontend/vite.config.ts` |
 
 ## Design decisions (and why)
@@ -160,7 +172,9 @@ failure redirects to `{FRONTEND_ORIGIN}/sign-in?error=<reason>`, and
 | `not_allocated` | No matching person, anonymised, or no active membership |
 
 The reasons are listed in `SignInError` (`backend/app/api/v1/auth.py`) and
-`SIGN_IN_ERRORS` (`frontend/src/pages/SignInPage.tsx`); keep the two in sync.
+`SIGN_IN_ERRORS` (`frontend/src/auth/signInErrors.ts`); keep the two in sync.
+If the attempt started on the Admin console's sign-in page, the frontend shows
+the message there instead (see "Returning to the Admin console" below).
 
 **Permissions still come from the server.** `/me` returns the union of
 (resource, action, scope) grants across the person's active memberships,
@@ -227,10 +241,19 @@ session cookie. The backend no longer trusts Supabase JWTs or the old
 `X-Actor-Email` development header. `get_current_actor` still resolves the
 person's active memberships and enforces the existing permission model.
 
+**API responses are never cached.** Every `/api` response carries
+`Cache-Control: private, no-store` (`no_shared_caching` in
+`backend/app/main.py`). Firebase Hosting's CDN sits in front of the API on GCP
+and may cache forwarded responses. Without this header, one person's `/me`
+could be served to someone else.
+
 **Session expiry and logout.** Expired or revoked sessions get 401.
-`POST /api/v1/auth/logout` revokes the current session and clears both
-authentication cookies. The frontend clears the signed-in person after a
-successful logout, and the route guards send them back to sign-in.
+`POST /api/v1/auth/logout` revokes the current session and clears the
+`__session` cookie. The frontend clears the signed-in person after a
+successful logout, and the route guards send them back to sign-in. If the
+logout request fails, the person is still signed in, so the frontend says so
+("We could not sign you out") and stays where it is, rather than pretending
+(`frontend/src/auth/useSignOut.ts`).
 
 When a real HTTP API request gets a 401, `api/sessionEvents.ts` notifies
 `AuthProvider`, which checks `/me` again. If the session is no longer valid,
@@ -266,10 +289,21 @@ The callback URL is built as:
 
 `{APP_BASE_URL}/api/v1/auth/callback`
 
-**Register the exact HTTPS callback URL with EXPA.** The local HTTP
-defaults are useful for mocked tests, but they are not a working live
-EXPA OAuth setup. The real OAuth client ID and secret are still pending
-the AIESEC developer application and deployment configuration (DEV-77).
+**Register the exact HTTPS callback URL with EXPA.** EXPA only accepts
+`https://` redirect URIs, so `http://localhost:8000/api/v1/auth/callback`
+can't be registered. **Live EXPA sign-in is tested on `members-dev`, not on a
+laptop.** Local development uses mock sign-in. The local HTTP defaults are
+only for the mocked tests. The OAuth client ID ("Application UID") and
+secret come from the developer applications registered in DEV-77, and live
+in the shared Bitwarden collection.
+
+| Environment | EXPA | `EXPA_AUTH_URL` | `EXPA_GRAPHQL_URL` |
+|---|---|---|---|
+| dev | staging app, created on `expa-staging.aiesec.org` | `https://auth-staging.aiesec.org` | `https://staging-jruby.aiesec.org/graphql` |
+| prod | production app, created on `expa.aiesec.org` | `https://auth.aiesec.org` | `https://gis-api.aiesec.org/graphql` |
+
+Staging and production are separate systems: a staging app's credentials or
+tokens are rejected by production, and the other way round.
 
 Keep secrets in the organisation's approved secret store. Do not put
 `EXPA_CLIENT_SECRET` in a `VITE_` variable, a commit, a PR description
@@ -293,6 +327,8 @@ browser sign-in can be tested.
 | Request with an expired or revoked session | 401 |
 | POST with a missing or incorrect Origin | 403 |
 | Logout with a valid session | Session revoked; cookie cleared |
+| Any `/api` response | `Cache-Control: private, no-store` |
+| `GET /api/v1/auth/login` | exactly one cookie, `__session` |
 
 Backend tests stub the EXPA provider, so they do not require live
 credentials. Run `uv run pytest -q` from `backend/`. A passing suite
@@ -353,11 +389,42 @@ guards and page actions are derived from that payload, so the frontend uses
 the same permissions that the backend resolved. This does not replace the
 backend's permission checks on individual requests.
 
-Positions in the `/me` response are looked up by key against the frontend's
-reference data. An unknown position gets the most restrictive defaults.
-The sign-in wrapper takes those positions from the local reference data
-rather than making another backend request, so a broken reference-data
-endpoint does not prevent someone signing in.
+Each position in the `/me` response comes with its settings from the
+`position` table: rank, level and the president exception, which admins edit
+on the Positions & functions screen, plus `presidential`, `homeChartScope` and
+`holdsTeam`, which the backend still derives from the key until the
+schema-alignment ticket adds them as columns (`position_payload` in
+`backend/app/repositories/membership.py`). So a position an admin adds works
+for sign-in, the guards and the Home chart straight away. Only if a position
+arrives without settings (an older backend) is it looked up by key in the
+frontend's local list, and an unknown key gets the most restrictive defaults.
+Sign-in stays one backend call (`/me`), so a broken reference-data endpoint
+does not prevent someone signing in.
+
+### Returning to the Admin console
+
+The Admin console has its own sign-in page, `/admin/sign-in` (spec §2A.2). It
+uses the same EXPA sign-in, and then the same permission check as typing the
+address: only someone whose positions grant `admin_console:view` sees the
+console. Everyone else who signs in there gets "You don't have access to the
+admin console".
+
+The backend's callback always sends the browser back to `/`, because it doesn't
+know which page the sign-in started from. So before leaving for EXPA, the admin
+page writes `/admin` to `sessionStorage` (`auth/returnTo.ts`), and
+`ResumeSignIn` reads it when the browser comes back:
+
+- **Signed in:** it goes to `/admin`. The main app's Home shows for a moment
+  first.
+- **Sign-in failed:** the backend sent the browser to `/sign-in?error=...`.
+  `ResumeSignIn` forwards that to `/admin/sign-in?error=...`, so the message
+  appears on the page the person started from.
+
+The stored value is only ever a path inside the app: anything starting with `//`
+or `/\` (which browsers treat as another website) is refused. It is used once,
+belongs to one tab, and is cleared whenever someone signs in from the main
+page. If storage is blocked (a strict private window), sign-in still works:
+the person just lands on `/`.
 
 ## Same-origin API requests
 
@@ -407,6 +474,10 @@ provider.
 | Use the app after the session expires or is revoked | next protected request gets 401, and the app returns to sign-in |
 | Attempt an action without permission | 403; the person remains signed in |
 | Profile menu → Sign out | session revoked, back on sign-in |
+| Sign out while the backend refuses (e.g. wrong `FRONTEND_ORIGIN`) | "We could not sign you out", still signed in |
+| `/admin/sign-in` → "Sign in with EXPA", as an admin | back on the Admin console |
+| `/admin/sign-in` → "Sign in with EXPA", without `admin_console` | "You don't have access to the admin console" |
+| `/admin/sign-in`, sign-in refused | the error on the admin sign-in page |
 | Production build with `VITE_AUTH_MODE=mock` | real EXPA sign-in, not the development placeholder |
 
 If `/auth/login` answers **503**, the backend's `EXPA_CLIENT_ID` or
@@ -442,8 +513,8 @@ requests and cookies, and the deployed backend's configuration.
 - **Frontend pages on real data**: features whose backend endpoints are not
   wired into `httpApi.ts` still read the mock API, even under real sign-in.
   See `docs/frontend.md` for which methods use the real backend.
-- **Admin console sign-in** (spec §2A.2): the Admin console uses the same
-  authentication provider and permission payload as the main app. Its
-  dedicated sign-in page and return destination still need to be aligned
-  with the EXPA flow.
+- **Returning to any page after sign-in**: only the Admin console asks to come
+  back (`auth/returnTo.ts`). A deep link into the main app (e.g.
+  `/membership`) lands on Home after EXPA sign-in. Supporting it is the same
+  `returnTo` call from the main sign-in page, with the path the guard came from.
 - **Queueing unmatched sign-ins for an admin** (spec §9, optional).

@@ -71,13 +71,13 @@ FRONTEND = "https://members.example.org"
 
 def _assert_sign_in_error(response: Response, reason: str) -> None:
     """A failed callback lands on the frontend sign-in page with `?error=<reason>`,
-    and clears the pending-sign-in cookie."""
+    and clears the cookie that held the pending sign-in."""
     assert response.status_code == 302
     location = urlparse(response.headers["location"])
     assert f"{location.scheme}://{location.netloc}" == FRONTEND
     assert location.path == "/sign-in"
     assert parse_qs(location.query) == {"error": [reason]}
-    assert '__oauth_pending=""' in response.headers.get("set-cookie", "")
+    assert '__session=""' in response.headers.get("set-cookie", "")
 
 
 def _pending_rows(db: Session) -> list[UserSession]:
@@ -97,6 +97,62 @@ def _allocated_person(db: Session) -> Person:
         term=make_term(db),
     )
     return person
+
+
+def test_login_uses_only_the_session_cookie(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Firebase Hosting forwards only a cookie named `__session` to Cloud Run, so
+    the pending sign-in must travel in it: any other cookie would never reach the
+    callback on a deployment."""
+    monkeypatch.setenv("EXPA_CLIENT_ID", "test-client")
+    monkeypatch.setenv("EXPA_CLIENT_SECRET", "test-secret")
+
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+    response = client.get("/api/v1/auth/login", follow_redirects=False)
+
+    set_cookies = response.headers.get_list("set-cookie")
+    assert len(set_cookies) == 1
+    assert set_cookies[0].startswith("__session=")
+    assert "httponly" in set_cookies[0].lower()
+
+
+def test_login_ends_an_existing_session(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_expa: ExpaIdentity,
+) -> None:
+    """Starting a new sign-in overwrites the cookie, so the session it held is
+    revoked rather than left valid in the database."""
+    person = _allocated_person(db_session)
+    state = _start_login(client, monkeypatch)
+    client.get(
+        "/api/v1/auth/callback",
+        params={"code": "test-code", "state": state},
+        follow_redirects=False,
+    )
+    active_token = client.cookies.get("__session")
+    assert active_token
+    assert client.get("/api/v1/me").status_code == 200
+    active_row = db_session.execute(
+        select(UserSession).where(UserSession.token_hash == hash_token(active_token))
+    ).scalar_one()
+    assert active_row.revoked_at is None
+
+    _start_login(client, monkeypatch)
+
+    # Revoked, and then (because starting a sign-in also purges revoked rows)
+    # usually deleted outright. Either way it can no longer sign anyone in.
+    db_session.expire_all()
+    old = db_session.execute(
+        select(UserSession).where(UserSession.token_hash == hash_token(active_token))
+    ).scalar_one_or_none()
+    assert old is None or (old.person_id == person.id and old.revoked_at is not None)
 
 
 def test_successful_callback_creates_session_and_audit(
@@ -153,7 +209,7 @@ def test_wrong_state_is_rejected(
     fake_expa: ExpaIdentity,
 ) -> None:
     _start_login(client, monkeypatch)
-    pending_token = client.cookies.get("__oauth_pending")
+    pending_token = client.cookies.get("__session")
     assert pending_token
 
     response = client.get(

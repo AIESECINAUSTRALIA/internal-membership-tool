@@ -69,6 +69,27 @@ async def validate_request_origin(
     return await call_next(request)
 
 
+@app.middleware("http")
+async def no_shared_caching(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Tell every cache not to keep API responses.
+
+    Why this is needed: on GCP, Firebase Hosting sits in front of the API and has a
+    CDN that may cache forwarded responses. Without this header, one person's
+    `/api/v1/me` (or any other personal data) could be cached and served to someone
+    else. `private` forbids shared caches; `no-store` forbids keeping it at all.
+
+    Set on every `/api` response, including errors and redirects. A route that sets
+    its own Cache-Control keeps it.
+    """
+    response = await call_next(request)
+    if request.url.path.startswith("/api"):
+        response.headers.setdefault("Cache-Control", "private, no-store")
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[get_settings().frontend_origin],

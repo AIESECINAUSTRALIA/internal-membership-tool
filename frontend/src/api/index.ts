@@ -24,13 +24,12 @@
  * only accepts valid server-side sessions established through EXPA OAuth.
  */
 import { pickAuthMode, type AuthMode } from './authMode'
+import { withExpaSession } from './expaSession'
 import { createHttpApi } from './http/httpApi'
 import { createMockApi } from './mock/mockApi'
 import { PERSONAS, type PersonaKey } from './mock/seed'
-import type { Api } from './types'
-
-import { withExpaSession } from './expaSession'
 import { createSessionEvents } from './sessionEvents'
+import type { Api } from './types'
 
 export const authMode: AuthMode = pickAuthMode(import.meta.env)
 
@@ -40,9 +39,10 @@ function personaFromUrl(): PersonaKey | undefined {
   return requested && requested in PERSONAS ? (requested as PersonaKey) : undefined
 }
 
-
 function createApi(): Api {
   if (authMode === 'expa') {
+    // '' = same origin: every request goes to `/api/...` on the site that served
+    // the app (the Vite proxy locally, Firebase Hosting when deployed).
     const apiUrl = ''
     const mock = createMockApi()
     const sessionEvents = createSessionEvents()
@@ -55,9 +55,10 @@ function createApi(): Api {
 
     return withExpaSession(httpApi, {
       apiUrl,
-      // Positions still come from the mock. Taking them straight from it keeps
-      // sign-in to one backend call (/me): a failing reference endpoint can't
-      // lock anyone out.
+      // `/me` sends each position with its settings from the database. This list is
+      // only a fallback for a position sent without them. It is taken straight from
+      // the mock so sign-in stays one backend call (/me): a failing reference
+      // endpoint can't lock anyone out.
       getPositions: async () => (await mock.getReferenceData()).positions,
       subscribeToSessionChanges: sessionEvents.subscribe,
     })

@@ -10,20 +10,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
 import { AppProviders } from '../AppProviders'
+import { meFromResponse, withExpaSession, type MeResponse } from '../api/expaSession'
 import { createMockApi } from '../api/mock/mockApi'
 import { POSITIONS } from '../api/mock/seed'
 import { createSessionEvents } from '../api/sessionEvents'
-import {
-  meFromResponse,
-  withExpaSession,
-  type MeResponse,
-} from '../api/expaSession'
-
+import { isSafeReturnPath, rememberReturnTo, takeReturnTo } from '../auth/returnTo'
+import { SIGN_OUT_FAILED } from '../auth/useSignOut'
 
 // ---------------------------------------------------------------------------
 // Fakes
 // ---------------------------------------------------------------------------
-
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -47,10 +43,40 @@ const ACTIVE_LCVP: MeResponse = {
 
 const NO_PERSON: MeResponse = { email: 'new@aiesec.net', person: null, memberships: [], permissions: [] }
 
+/** An MC position an admin added on the Positions & functions screen: the mock's
+ * position list has never heard of it. `/me` sends its settings from the database. */
+const ADMIN_ADDED_POSITION = {
+  key: 'mc_coordinator',
+  label: 'MC Coordinator',
+  level: 'mc' as const,
+  rank: 5,
+  canAddSameRank: false,
+  presidential: false,
+  homeChartScope: 'all' as const,
+  holdsTeam: false,
+}
+
+/** An MCVP who may use the Admin console. */
+const ACTIVE_ADMIN: MeResponse = {
+  ...ACTIVE_LCVP,
+  memberships: [
+    {
+      ...ACTIVE_LCVP.memberships[0],
+      position: { key: 'mcvp', label: 'MC Vice President' },
+      lc: { id: 1, name: 'MC', type: 'MC', state: null, active: true },
+      team: null,
+    },
+  ],
+  permissions: [{ resource: 'admin_console', action: 'view', scope: 'all' }],
+}
 
 function build(
   options: {
     signedIn?: boolean
+    /** What `/me` answers while signed in. */
+    me?: MeResponse
+    /** What `/auth/logout` answers. 204 = signed out. */
+    logoutStatus?: number
     fetch?: typeof fetch
   } = {},
 ) {
@@ -64,13 +90,17 @@ function build(
         const url = String(input)
 
         if (url.endsWith('/api/v1/auth/logout')) {
-          signedIn = false
-          return new Response(null, { status: 204 })
+          const status = options.logoutStatus ?? 204
+          if (status === 204) {
+            signedIn = false
+            return new Response(null, { status })
+          }
+          return json(status, { detail: 'Invalid request origin' })
         }
 
         if (url.endsWith('/api/v1/me')) {
           return signedIn
-            ? json(200, ACTIVE_LCVP)
+            ? json(200, options.me ?? ACTIVE_LCVP)
             : json(401, { detail: 'Invalid or expired session' })
         }
 
@@ -123,13 +153,37 @@ describe('meFromResponse', () => {
         id: '11',
         position: POSITIONS.find((p) => p.key === 'lcvp'),
         function: { key: 'ogv', label: 'Outgoing Global Volunteer' },
-        lc: { id: '3', name: 'USYD', type: 'lc', state: 'NSW', active: true,},
+        lc: { id: '3', name: 'USYD', type: 'lc', state: 'NSW', active: true },
         team: { id: '5', name: 'oGV Team 1' },
         startDate: '2020-01-01',
         endDate: null,
       },
     ])
     expect(me.permissions).toEqual([])
+  })
+
+  it('uses the position settings the backend sends, so a position an admin added works', () => {
+    const body: MeResponse = {
+      ...ACTIVE_LCVP,
+      memberships: [{ ...ACTIVE_LCVP.memberships[0], position: ADMIN_ADDED_POSITION }],
+    }
+
+    // An empty fallback list: nothing can come from the mock.
+    const [membership] = meFromResponse(body, []).memberships
+
+    expect(membership.position).toEqual(ADMIN_ADDED_POSITION)
+  })
+
+  it('prefers the backend settings over the fallback list for a known key', () => {
+    const lcvpWithNewRank = { ...POSITIONS.find((p) => p.key === 'lcvp')!, rank: 9 }
+    const body: MeResponse = {
+      ...ACTIVE_LCVP,
+      memberships: [{ ...ACTIVE_LCVP.memberships[0], position: lcvpWithNewRank }],
+    }
+
+    const [membership] = meFromResponse(body, POSITIONS).memberships
+
+    expect(membership.position.rank).toBe(9)
   })
 
   it('prefers the preferred name as first name', () => {
@@ -143,7 +197,13 @@ describe('meFromResponse', () => {
   it('gives an unknown position the most restrictive defaults', () => {
     const body: MeResponse = {
       ...ACTIVE_LCVP,
-      memberships: [{ ...ACTIVE_LCVP.memberships[0], position: { key: 'mystery', label: 'Mystery' }, lc: { id: 1, name: 'MC', type: 'MC', state: null, active: true } }],
+      memberships: [
+        {
+          ...ACTIVE_LCVP.memberships[0],
+          position: { key: 'mystery', label: 'Mystery' },
+          lc: { id: 1, name: 'MC', type: 'MC', state: null, active: true },
+        },
+      ],
     }
     const [membership] = meFromResponse(body, POSITIONS).memberships
     expect(membership.position).toEqual({
@@ -169,7 +229,6 @@ describe('meFromResponse', () => {
 // ---------------------------------------------------------------------------
 // withExpaSession
 // ---------------------------------------------------------------------------
-
 
 describe('withExpaSession', () => {
   it('says it signs in with EXPA', () => {
@@ -219,6 +278,24 @@ describe('withExpaSession', () => {
       ACTIVE_LCVP.memberships[0].position.key,
     )
     expect(base.getReferenceData).not.toHaveBeenCalled()
+  })
+
+  it('does not read the fallback positions when /me sends the settings', async () => {
+    const getPositions = vi.fn(async () => POSITIONS)
+    const body: MeResponse = {
+      ...ACTIVE_LCVP,
+      memberships: [{ ...ACTIVE_LCVP.memberships[0], position: ADMIN_ADDED_POSITION }],
+    }
+    const api = withExpaSession(createMockApi({ latencyMs: 0 }), {
+      apiUrl: '',
+      fetch: vi.fn(async () => json(200, body)),
+      getPositions,
+    })
+
+    const me = await api.getMe()
+
+    expect(me?.memberships[0].position).toEqual(ADMIN_ADDED_POSITION)
+    expect(getPositions).not.toHaveBeenCalled()
   })
 
   it('returns null on 401 without making a logout request', async () => {
@@ -321,7 +398,6 @@ function renderApp(options: Parameters<typeof build>[0], path = '/') {
   )
   return built
 }
-
 
 describe('the app with EXPA sign-in', () => {
   it('shows only a "Sign in with EXPA" button when signed out', async () => {
@@ -471,5 +547,119 @@ describe('the app with EXPA sign-in', () => {
         credentials: 'same-origin',
       },
     )
+  })
+
+  it('keeps you signed in, and says so, when the backend cannot sign you out', async () => {
+    renderApp({ signedIn: true, logoutStatus: 403 })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open profile menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_OUT_FAILED)
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument()
+  })
+
+  it('shows the error on the not-allocated page when sign-out fails', async () => {
+    renderApp({
+      signedIn: true,
+      me: { ...ACTIVE_LCVP, memberships: [], permissions: [] },
+      logoutStatus: 500,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_OUT_FAILED)
+  })
+
+  it('forgets an abandoned Admin console sign-in when signing in to the main app', async () => {
+    rememberReturnTo('/admin')
+    renderApp({}, '/sign-in')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with EXPA' }))
+
+    await waitFor(() => expect(takeReturnTo()).toBeNull())
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The Admin console with EXPA sign-in
+// ---------------------------------------------------------------------------
+
+describe('the Admin console with EXPA sign-in', () => {
+  it('offers EXPA sign-in and asks to come back to the console', async () => {
+    const { navigate } = renderApp({}, '/admin/sign-in')
+
+    expect(await screen.findByRole('heading', { name: 'Admin console' })).toBeInTheDocument()
+    expect(screen.queryByText(/Development sign-in/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Google/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with EXPA' }))
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('http://api.test/api/v1/auth/login'))
+    expect(takeReturnTo()).toBe('/admin')
+  })
+
+  it('brings an admin back to the console after EXPA returns them to /', async () => {
+    // What the sign-in button remembered before the browser left for EXPA.
+    rememberReturnTo('/admin')
+    renderApp({ signedIn: true, me: ACTIVE_ADMIN }, '/')
+
+    // The console's own navigation: the main app has no such landmark. (The main
+    // app's Home shows for a moment first, while the redirect happens.)
+    expect(await screen.findByRole('navigation', { name: 'Admin console' })).toBeInTheDocument()
+    expect(takeReturnTo()).toBeNull()
+  })
+
+  it('still checks the permission: no admin_console, no console', async () => {
+    rememberReturnTo('/admin')
+    renderApp({ signedIn: true, me: ACTIVE_LCVP }, '/')
+
+    expect(await screen.findByText(/have access to the admin console/)).toBeInTheDocument()
+  })
+
+  it('shows a failed EXPA sign-in on the admin sign-in page', async () => {
+    rememberReturnTo('/admin')
+    // Where the backend sends every failed sign-in.
+    renderApp({}, '/sign-in?error=domain')
+
+    expect(await screen.findByRole('heading', { name: 'Admin console' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Please sign in with your AIESEC account.')
+  })
+
+  it('leaves the main sign-in page alone when the attempt started there', async () => {
+    renderApp({}, '/sign-in?error=domain')
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Please sign in with your AIESEC account.')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// returnTo
+// ---------------------------------------------------------------------------
+
+describe('returnTo', () => {
+  it.each(['/admin', '/admin/people', '/'])('accepts the app path %s', (path) => {
+    expect(isSafeReturnPath(path)).toBe(true)
+  })
+
+  it.each(['//evil.example', '/\\evil.example', 'https://evil.example', 'admin'])(
+    'refuses %s, which is not a path inside this app',
+    (path) => {
+      expect(isSafeReturnPath(path)).toBe(false)
+    },
+  )
+
+  it('is used once, then forgotten', () => {
+    rememberReturnTo('/admin')
+
+    expect(takeReturnTo()).toBe('/admin')
+    expect(takeReturnTo()).toBeNull()
+  })
+
+  it('never stores an unsafe path', () => {
+    rememberReturnTo('//evil.example')
+
+    expect(takeReturnTo()).toBeNull()
   })
 })

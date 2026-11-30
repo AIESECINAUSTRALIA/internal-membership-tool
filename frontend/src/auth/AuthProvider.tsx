@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { useApi } from '../api/ApiContext'
 import type { Api, Me } from '../api/types'
-import { AuthContext, type AuthState } from './authContext'
+import { AuthContext, type AuthState, type SignInOptions } from './authContext'
 import { actorFromMe, hasActiveMembership } from './permissions'
+import { rememberReturnTo } from './returnTo'
 import { todayIso } from './today'
 
 /**
@@ -35,11 +36,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     reload.current = load
     void load()
-    let checkingSession = false
 
+    // Several API calls can fail with 401 at once (e.g. a page loading three things
+    // after the session expired). One re-check is enough, so ignore the rest while
+    // one is running.
+    let checkingSession = false
     const unsubscribe = api.onSessionChange?.(() => {
       if (checkingSession) return
-
       checkingSession = true
       void load().finally(() => {
         checkingSession = false
@@ -51,19 +54,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [api])
 
+  const signIn = useCallback(
+    async (options?: SignInOptions) => {
+      setError(null)
 
-  const signIn = useCallback(async () => {
-    setError(null)
-    await api.signIn()
+      if (api.signInMethod === 'expa') {
+        // EXPA sign-in leaves the page, and the backend always sends the browser
+        // back to `/`. Write down where to go instead (auth/returnTo.ts); null
+        // clears a path left over from an earlier, abandoned attempt.
+        rememberReturnTo(options?.returnTo ?? null)
+        await api.signIn()
+        // The session is loaded when the browser comes back.
+        return
+      }
 
-    // EXPA sign-in leaves the page. The provider loads the session when
-    // the browser returns. Mock sign-in happens without leaving the page.
-    if (api.signInMethod !== 'expa') {
+      // Mock sign-in happens without leaving the page.
+      await api.signIn()
       await reload.current()
-    }
-  }, [api])
+    },
+    [api],
+  )
 
-
+  /** Throws when the backend could not end the session. The person then stays
+   * signed in, so callers show an error (see `auth/useSignOut.ts`). */
   const signOut = useCallback(async () => {
     await api.signOut()
     latestTicket.current++ // a load still in flight must not sign the person back in
@@ -71,7 +84,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null)
     setStatus('ready')
   }, [api])
-
 
   const value = useMemo<AuthState>(() => {
     const today = todayIso()
@@ -91,10 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 /** `api.getMe()`, with failures turned into a message for the sign-in page. */
-async function fetchMe(api: Api): Promise<{
-  result: Me | null
-  failure: string | null
-}> {
+async function fetchMe(api: Api): Promise<{ result: Me | null; failure: string | null }> {
   try {
     return { result: await api.getMe(), failure: null }
   } catch {

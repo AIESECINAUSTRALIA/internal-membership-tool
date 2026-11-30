@@ -484,7 +484,7 @@ export interface Api {
   signIn(): Promise<void>
   signOut(): Promise<void>
   /** Calls `listener` whenever the signed-in identity may have changed outside the app's
-   * own signIn/signOut (e.g. returning from Google, or the session expiring). Returns
+   * own signIn/signOut (e.g. an API call finding the session expired). Returns
    * an unsubscribe function. Optional: the mock has no outside changes. */
   onSessionChange?(listener: () => void): () => void
 
