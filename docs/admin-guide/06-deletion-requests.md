@@ -4,11 +4,15 @@
 holds about them. This guide takes you from "the request arrived" to "the requester has
 been told it's done", and leaves a record of what was done that contains no personal data.
 
-**Who can do this:** members of the **`mt-tech-leads@aiesecaustralia.org`** Google group
-(the Tech Lead and at least one senior developer). Membership of that group is what gives
-access to the production database. It always has at least two people, so a request never
-depends on one person being available. Every request needs **two** of them: one to carry
-it out (the **operator**) and one to check it (the **reviewer**).
+**Who can do this:** every request needs **two** people: one to carry it out (the
+**operator**) and one to check it (the **reviewer**).
+- The **operator** is the **Tech Lead**, signed in to Google Cloud as
+  `hello@aiesecaustralia.org`. That account is the only way into the production database
+  (`docs/access-and-ownership.md` §3). If the Tech Lead is unavailable, the Workspace super
+  admin can hand the account on (same doc, §4).
+- The **reviewer** is any MC member. They don't need database access: they sit with the
+  operator (in person or on a screen share), check each step against this guide, and sign
+  off the register row.
 
 **Where:** the production database, reached through the Cloud SQL Auth Proxy. There is no
 screen for this yet.
@@ -51,8 +55,8 @@ screen for this yet.
 
 Every request gets one row in the **deletion-request register**:
 
-- a spreadsheet in a shared drive owned by `mt-tech-leads@`, never in a personal drive
-- shared with that group only
+- a spreadsheet in a drive owned by `hello@aiesecaustralia.org`, never in a personal drive
+- shared only with the MC members who act as reviewers
 - not kept in Slack or a chat channel
 
 > `TODO (Tech Lead):` create the register and put its link here.
@@ -76,10 +80,10 @@ copied into the register.
 
 ### What you need
 
-1. You're a member of `mt-tech-leads@` and can connect to the **production** database. Do
-   that through the Cloud SQL Auth Proxy, following `docs/database-changes.md`. In short:
+1. You're the Tech Lead and can connect to the **production** database. Do that through
+   the Cloud SQL Auth Proxy, following `docs/database-changes.md`. In short:
 
-   1. Sign in to Google Cloud with your `aiesecaustralia.org` account: `gcloud auth login`.
+   1. Sign in to Google Cloud as `hello@aiesecaustralia.org`: `gcloud auth login`.
    2. Start the proxy for the production instance (instance name in `infra/env.sh`):
       `cloud-sql-proxy INSTANCE_CONNECTION_NAME --port 5434`
    3. In a second terminal, open `psql` on `membership_prod`.
@@ -436,6 +440,7 @@ COMMIT;
 
 - [README](README.md): the rules for these guides, including when code is allowed.
 - 8. Restoring from a backup (not written yet): the only way to undo a mistake here.
-- 10. Who holds which accounts (not written yet): who is in `mt-tech-leads@`.
+- 10. Who holds which accounts (not written yet): who holds `hello@`. Until it exists,
+  see `docs/access-and-ownership.md`.
 - Developer background: spec §8 (privacy and deletion), `docs/data-model.md` (the tables
   used here), `docs/auth.md` (why anonymised people can't sign in).

@@ -24,7 +24,7 @@ of a term, **every** admin membership can expire on the same day. A misconfigura
 (wrong date, wrong position) can do the same thing at any time. Once that happens, nobody
 can fix it through the app, because fixing memberships is itself an admin task.
 
-Separately, the people who can reach the database (the tech leads) also turn over every
+Separately, the person who can reach the database (the Tech Lead) also turns over every
 year. If they leave before their successors get access, the database fix isn't available
 either.
 
@@ -37,10 +37,13 @@ for someone who has never seen the system.
 - Two recovery paths, covering the two ways this goes wrong:
   1. **App lockout:** every admin membership has expired or is wrong. Fix it in the
      database.
-  2. **Infrastructure lockout:** the people with GCP access have left. Get access back
-     through the break-glass account, `hello@aiesecaustralia.org`.
-- Each path can be carried out by **at least two people independently** (`CLAUDE.md`: no
-  single point of failure).
+  2. **Infrastructure lockout:** the Tech Lead, the only person with GCP access (through
+     `hello@aiesecaustralia.org`), is unavailable. A Workspace super admin hands the
+     account on.
+- Each path has a fallback that doesn't depend on one person (`CLAUDE.md`: no single point
+  of failure). Since 2026-12-04, GCP work is done by one person through `hello@`
+  (`docs/access-and-ownership.md` §3), so the fallback for Tier 1 is Tier 2, not a second
+  technical person.
 - Every use leaves a trace: an `audit_log` entry for the data change, and an incident-log
   entry for the whole event.
 - Copy-paste SQL that **will be tested in CI** (added with guide 9, §8), so it can't
@@ -90,10 +93,10 @@ for someone who has never seen the system.
 - **Seeds.** The baseline seeds don't create the MC row or any terms. On a real or demo
   database those exist. On a fresh local database you need to add them before you can
   rehearse.
-- **Not set up yet** (DEV-78 and later): `infra/`, the Workspace groups
-  (`mt-tech-leads@`, `gcp-org-admins@`), `docs/incident-response.md`,
-  `docs/access-and-ownership.md`. This design describes the setup as the deployment
-  design intends it. The pre-launch checklist (§7) confirms it actually exists.
+- **Set up in DEV-78 (2026-12-01):** the Workspace group `gcp-org-admins@` (the one admin
+  group; its member is `hello@`, used only by the Tech Lead), `infra/` and
+  `docs/access-and-ownership.md`. **Not set up yet:** the prod database (DEV-80) and
+  `docs/incident-response.md`. The pre-launch checklist (§7) confirms the rest exists.
 
 ## 4. Decision
 
@@ -103,17 +106,17 @@ for someone who has never seen the system.
 Can an admin sign in to the Admin console?
 ├── yes ─────────────► not a lockout. Use guide 2 / 3 in the console.
 └── no
-    Is anyone in mt-tech-leads@ still available?
+    Is the Tech Lead (who holds hello@) available?
     ├── yes ─────────► TIER 1: database fix (§5)
-    └── no ──────────► TIER 2: hello@ break-glass (§6), which ends in TIER 1
+    └── no ──────────► TIER 2: super admin hands hello@ on (§6), which ends in TIER 1
 ```
 
-- **Tier 1, database fix.** A member of `mt-tech-leads@` connects to the prod database
+- **Tier 1, database fix.** The Tech Lead, signed in as `hello@`, connects to the prod database
   through the Cloud SQL Auth Proxy. They extend an expired MC membership, or create one,
   with a single SQL transaction that also writes the `audit_log` entry. The restored
   admin then does the proper handover in the Admin console.
-- **Tier 2, break-glass.** An MC member opens `hello@aiesecaustralia.org` from Bitwarden,
-  uses it to give two people GCP access again, and those people carry out Tier 1.
+- **Tier 2, hand-on.** A Workspace super admin resets `hello@aiesecaustralia.org` and gives
+  it to the incoming Tech Lead (or a technical person the MC names), who carries out Tier 1.
 
 ### 4.2 Rejected alternatives
 
@@ -124,7 +127,7 @@ Can an admin sign in to the Admin console?
 | Admin memberships with no end date | Breaks spec §5.3 ("access follows the dates") and leaves people with admin access after they've left. |
 | Rely only on handover being done properly | Prevention helps (§9), but the ticket asks for a fix that works when prevention has failed. |
 
-The database fix needs no new code, uses access the tech leads must have anyway (to run
+The database fix needs no new code, uses access the Tech Lead must have anyway (to run
 migrations and the manual deletion procedure), and every connection is visible in Cloud
 Audit Logs.
 
@@ -132,8 +135,8 @@ Audit Logs.
 
 ### 5.1 Who and where
 
-- **Who:** any member of `mt-tech-leads@` (Tech Lead and a senior dev, at least 2 people).
-  Each can do it alone.
+- **Who:** the Tech Lead, signed in as `hello@aiesecaustralia.org`. If the Tech Lead is
+  unavailable, Tier 2 hands the account to someone who can follow these steps.
 - **Where:** **Google Cloud Shell** in the `aiesec-au-mt-prod` project. It already has
   `gcloud` and `psql` **[verify: and `cloud-sql-proxy`]**, needs no install, and nothing
   is copied to a personal laptop.
@@ -152,11 +155,12 @@ for people.
   is connected.
 - It can't change the schema.
 
-Its password is in Secret Manager, which tech leads can already read (`roles/owner` on
-prod). The weakness is a shared password, but who connected is still recorded: the Auth
-Proxy only lets people in with their own Google identity, and Cloud Audit Logs records
-each one. Changing the password is already on the offboarding checklist (deployment
-design §10, step 5).
+Its password is in Secret Manager, which `hello@` can already read (`roles/owner` on
+prod). The Auth Proxy only lets in a Google identity with GCP access, and Cloud Audit Logs
+records each connection. Since only `hello@` has access, the log shows `hello@`, which
+means "the Tech Lead at that date" (`docs/access-and-ownership.md` §3). Note each Tier 1
+use in the incident log so it says who acted. Changing the password is on the handover
+checklist (`docs/access-and-ownership.md` §6).
 
 **Follow-up (separate ticket, not a blocker):** Cloud SQL IAM group authentication, so
 people log in to Postgres as themselves with no shared password **[verify: supported for
@@ -338,54 +342,48 @@ You should see exactly one row returned, followed by `INSERT 0 1`.
    the incoming admin can sign in. If the window runs out first, repeat Tier 1. That's
    quick, but it means a second incident entry.
 
-## 6. Tier 2: break-glass through `hello@`
+## 6. Tier 2: the super admin hands `hello@` on
 
-Use this only when **nobody in `mt-tech-leads@` is available**.
+Use this only when **the Tech Lead is unavailable** (left without handing over, lost the
+login, or can't be reached in time).
 
 ### 6.1 Who
 
-Any MC member with access to the Bitwarden item holding `hello@aiesecaustralia.org` and
-its 2FA backup codes (at least 2 people, by position). They don't need to be technical.
-Tier 2 only restores access, and the technical step (Tier 1) is done by the people it
-restores.
+A **Workspace super admin** of `aiesecaustralia.org` (`docs/access-and-ownership.md` §1).
+They don't need to be technical. Tier 2 only restores access to `hello@`; the technical
+step (Tier 1) is done by the person it's handed to.
 
-### 6.2 The gap this has to handle
+### 6.2 Steps
 
-The deployment design puts `hello@` in `gcp-org-admins@`, which grants GCP **Organization
-Admin**. That role can change who has access to GCP projects. But **the groups
-themselves are Google Workspace groups**, and adding people to them is a Workspace admin
-job (super admin or Groups Admin, at admin.google.com), not a GCP one. The deployment
-design notes the same uncertainty (§10: "If `hello@` isn't a super admin…").
+Since 2026-12-04, only `hello@` has GCP access, through `gcp-org-admins@`. People's own
+`@aiesec.net` accounts can't join the group, so the recovery is to hand the account on,
+not to add people.
 
-So which steps work depends on what `hello@` is:
+1. Sign in to admin.google.com as a super admin → **Users** → `hello@aiesecaustralia.org`.
+2. **Reset password**, and turn off 2-Step Verification for the account for a short time
+   (or generate backup codes for it).
+3. Give the new login to the incoming Tech Lead, or to a technical person the MC names.
+4. That person signs in, sets a new password, turns 2-Step Verification back on with their
+   own phone, and stores both in Bitwarden.
+5. They carry out Tier 1.
+6. Note it in the incident log: who reset it, when, why, and who now holds it.
 
-| `hello@` is… | Steps |
-|---|---|
-| **A Workspace super admin** (preferred) | 1. Sign in to admin.google.com as `hello@`. 2. **Groups** → `mt-tech-leads@` → add the two people now holding the Tech Lead and senior dev roles. 3. They carry out Tier 1. 4. Nothing to undo: the groups are now correct. |
-| **Only a GCP Organization Admin** | 1. Sign in to console.cloud.google.com as `hello@`. 2. **IAM** on project `aiesec-au-mt-prod` → grant `roles/owner` directly to two people's `aiesecaustralia.org` accounts **[verify: Org Admin can set project IAM through inheritance]**. 3. They carry out Tier 1. 4. Get a Workspace super admin to fix the groups. 5. **Remove the direct grants** within 7 days, and note the removal in the incident log. Direct grants to named people break the group rule, so they are temporary. |
+### 6.3 If there's no super admin either
 
-The pre-launch checklist (§7) asks for `hello@` to be a Workspace super admin, alongside
-at least one other super admin. That makes the first row the normal case.
-
-### 6.3 If `hello@` itself is lost
-
-If the password and the 2FA backup codes are both lost:
-1. Another Workspace super admin resets the `hello@` password.
-2. If there's no other super admin, use Google Workspace's account recovery for the
-   domain. It proves domain ownership with a DNS record, and DNS is on Cloudflare, which
-   the national team owns **[verify: current recovery process]**. This is slow (days),
-   and it's why §7 asks for two super admins.
+Use Google Workspace's account recovery for the domain. It proves domain ownership with a
+DNS record, and DNS is on Cloudflare, which the national team owns **[verify: current
+recovery process]**. This is slow (days), and it's why §7 asks for two super admins.
 
 ## 7. Pre-launch checklist (DEV-68's security audit ticks these)
 
 The recovery paths only exist if the setup does. Before launch, confirm:
 
-- [ ] `mt-tech-leads@` exists and has at least 2 members, by role.
-- [ ] Each member can connect to `membership_prod` through the Auth Proxy (§5.3).
 - [ ] `hello@` is a member of `gcp-org-admins@`.
-- [ ] `hello@` is a Workspace super admin, and there's at least one other super admin.
-- [ ] The Bitwarden item for `hello@` (password and 2FA backup codes) is shared with at
-      least 2 MC positions.
+- [ ] The Tech Lead can connect to `membership_prod` as `hello@` through the Auth Proxy
+      (§5.3).
+- [ ] There are at least two Workspace super admins, and both know Tier 2 (§6).
+- [ ] The Bitwarden item for `hello@` (password and 2FA backup codes) is held by the Tech
+      Lead's position.
 - [ ] At least two people hold an active MC membership with admin access, and the
       incoming MC's memberships are added before the outgoing ones end (§9).
 - [ ] The recovery SQL test (§8) is in CI and runs on changes to guide 9.
@@ -439,7 +437,7 @@ Prevention lowers how often this happens. It doesn't replace the procedure.
 - **This term:** guide 3 (term handover) says the incoming MCP is added *before* the
   outgoing MC's memberships end. Spec §2 already allows two presidents to overlap. The
   §7 checklist asks for at least two people with admin access.
-- **Phase 2 (flag, don't build):** an email to `mt-alerts@` when fewer than two admin
+- **Phase 2 (flag, don't build):** an email to `gcp-org-admins@` when fewer than two admin
   memberships will be active 30 days from now. It's one scheduled query, but scheduled
   jobs are out of scope this term.
 
@@ -466,8 +464,8 @@ Prevention lowers how often this happens. It doesn't replace the procedure.
   once per term.
 
 **Open:**
-- Is `hello@` a Workspace super admin today? Whoever runs Workspace for the national team
-  can check. §6.2 covers both answers.
+- Who are the Workspace super admins today, and are there at least two? Tier 2 depends on
+  them (§6). Record their roles in `docs/access-and-ownership.md` §1.
 - Where the incident log lives, until `docs/incident-response.md` is written.
 - The Secret Manager secret name and the Cloud SQL instance name: set by DEV-78 in
   `infra/`.

@@ -50,14 +50,17 @@ and Vercel are being retired. Design:
   - **Secret Manager, Artifact Registry**
   - **Cloud Logging / Monitoring / Error Reporting**
 - **Account:** GCP organization on `aiesecaustralia.org`, created with the hello email.
-  - Folder `membership-tool`, projects `aiesec-au-mt-dev` and `aiesec-au-mt-prod`.
-  - Billing account "AIESEC Australia" (AUD, org-owned card).
-- **Access:** Google Workspace groups, each ≥2 people by role: `gcp-org-admins@`,
-  `gcp-billing-admins@`, `mt-tech-leads@`, `mt-developers@`, `mt-alerts@`. The hello email
-  is the break-glass org admin.
+  - Folder `internal-membership-tool`, projects `aiesec-au-mt-dev` and `aiesec-au-mt-prod`.
+  - Billing account "AIESECAustralia" (AUD, org-owned card), shared by all software dev
+    teams.
+- **Access:** Google Workspace groups: `gcp-org-admins@` (admin, billing and alerts) and
+  `membership-tool-developers@` (empty for now). Groups can't hold `@aiesec.net` accounts,
+  so all GCP work is done signed in as the hello email, which only the Tech Lead uses.
+  Details: `docs/access-and-ownership.md`.
 - **Plan / tier:** pay-as-you-go, no credits (Google for Nonprofits not approved).
   - Estimated ~AU$205–320/yr, mostly Cloud SQL _[verify in billing once running]_.
-  - Budget alert at AU$35/month to `gcp-billing-admins@` and `mt-alerts@`.
+  - Budgets on the whole billing account: AU$500/year ceiling and AU$35/month early
+    warning, alerts to `gcp-org-admins@` (`infra/70-budget.sh`).
 - **How we use it:** two environments:
   - **dev** (`members-dev.aiesecaustralia.org`): deploys on every merge to `main`.
   - **prod** (`members.aiesecaustralia.org`): deploys on an approved release tag.

@@ -106,9 +106,10 @@ privacy).
   function, according to a permission table based on position and function (spec §3).
   Access isn't granted to named individuals.
 - **Admins** (by position) use a separate admin console.
-- **Direct database access**: only the Google group `mt-tech-leads@aiesecaustralia.org`
-  (the Tech Lead and at least one senior developer), through Google's Cloud SQL Auth
-  Proxy. Every such session is recorded in Google Cloud's audit logs.
+- **Direct database access**: only the Tech Lead, signed in as AIESEC Australia's
+  organisational account `hello@aiesecaustralia.org` (the only member of the Google group
+  `gcp-org-admins@aiesecaustralia.org`), through Google's Cloud SQL Auth Proxy. Every such
+  session is recorded in Google Cloud's audit logs under that account.
 
 ### 2.6 How a deletion request is handled now
 
@@ -417,7 +418,7 @@ it without first having to learn how the system works, which keeps a paid consul
    advice where possible, and note anything they said only verbally.
 2. Add a "Consult record" section at the top: the adviser's firm or organisation and
    qualification (no personal contact details), the date, and where the **written advice
-   is stored**: a shared drive owned by `mt-tech-leads@`, never a personal drive.
+   is stored**: a drive owned by `hello@aiesecaustralia.org`, never a personal drive.
 3. Change the status box at the top to "Consult complete" and rename the file to
    `docs/privacy-consult.md`.
 4. Update everything waiting on it:
