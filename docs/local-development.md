@@ -300,16 +300,15 @@ access to these secrets leaves:
 
 1. Remove the person from the Google Workspace groups (this removes all their GCP
    access), from GitHub teams and from the Bitwarden collection.
-2. If they could read prod secrets (`mt-tech-leads@`): rotate the prod database
+2. If they could read prod secrets (the Tech Lead, through `hello@`): rotate the prod database
    passwords and the EXPA prod client secret. Add a new version in Secret Manager,
    then redeploy the Cloud Run service so it picks up the new version.
 3. If they knew a shared login (hello email, the MC EXPA developer account): change
    it.
 4. Update the new values in Bitwarden.
 
-The full offboarding checklist will live in `docs/access-and-ownership.md` (being
-written; until then see §10 of the GCP design doc). Until Supabase is retired, also
-rotate its keys if the person had them.
+The full handover and offboarding checklists are in `docs/access-and-ownership.md` §6. Until Supabase is
+retired, also rotate its keys if the person had them.
 
 Rotate immediately, out of cycle, if a secret is ever committed, pasted into a
 chat or ticket, or otherwise exposed.

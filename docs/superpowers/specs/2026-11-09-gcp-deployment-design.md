@@ -328,8 +328,8 @@ Browser                         Our API (Cloud Run)                       EXPA
 **Two projects, not one.**
 - In one project, "devs can deploy dev but not touch prod" needs per-resource IAM
   conditions, which are hard to read and easy to break.
-- Two projects is the standard, boring split. `mt-developers` get edit rights on dev and
-  view-only on prod.
+- Two projects is the standard, boring split. `membership-tool-developers@` get edit
+  rights on dev and view-only on prod.
 - The cost of this choice: a few cross-project grants, listed in §10 and scripted in
   `infra/`:
   - dev's runtime account gets `cloudsql.client` on the prod project's instance; its DB
@@ -442,27 +442,41 @@ trigger with `workflow_run`.
 
 ## 10. IAM and access model
 
+> **As built, 2026-12-01, updated 2026-12-04 (DEV-78, Tech Lead decisions).** This section
+> now describes what exists. It differs from the approved design in these ways:
+> - the folder is `internal-membership-tool`, not `membership-tool`
+> - **one admin group**: `gcp-org-admins@` replaces `gcp-billing-admins@`, `mt-tech-leads@`
+>   and `mt-alerts@` (small team, not scaling)
+> - the developers group is `membership-tool-developers@`, not `mt-developers@`
+> - **`hello@` is the operator account, not only break-glass.** People's own accounts are
+>   `@aiesec.net`, which can't join `aiesecaustralia.org` groups. So all GCP work (deploys,
+>   database, billing) is done signed in as `hello@`, which only the Tech Lead uses. The
+>   developers group is empty until devs have `aiesecaustralia.org` accounts. Accepted
+>   risks and recovery: `docs/access-and-ownership.md` §3–§4.
+>
+> The full record, including group settings and the reasons, is
+> `docs/access-and-ownership.md`. The setup is scripted in `infra/00-org-and-projects.sh`.
+
 **Hierarchy**
 ```
-Organization: aiesecaustralia.org        (created once by a Workspace super admin)
-└── Folder: membership-tool
+Organization: aiesecaustralia.org        954556687489 (created once by a Workspace super admin)
+└── Folder: internal-membership-tool     656670786427
     ├── Project: aiesec-au-mt-prod       (Cloud SQL, Artifact Registry, WIF, prod Cloud Run, prod Firebase)
     └── Project: aiesec-au-mt-dev        (dev Cloud Run, dev Firebase, dev secrets)
-Billing account: "AIESEC Australia"      (AUD, org-owned card; linked to both projects)
+Billing account: "AIESECAustralia"       015407-260BFC-0EBF39 (AUD, org-owned card; shared by all
+                                         dev teams; linked to both projects)
 ```
 A Workspace **super admin** of `aiesecaustralia.org` must create the Organization: sign in
 to the Cloud console once, accept the org, and grant `gcp-org-admins@` Organization Admin.
 If `hello@` isn't a super admin, whoever is does this once.
 
-**Groups** (Google Workspace groups on `aiesecaustralia.org`; membership is by position, each ≥2 people)
+**Groups** (Google Workspace groups on `aiesecaustralia.org`; only `aiesecaustralia.org`
+accounts can be members)
 
-| Group | Who (by role) | Grants |
+| Group | Members | Grants |
 |---|---|---|
-| `gcp-org-admins@` | Tech Lead + MC VP IM (or MCP) | Organization Admin, Folder Admin. Rarely used |
-| `gcp-billing-admins@` | Tech Lead + MC VP Finance | Billing Account Administrator; receives budget alerts |
-| `mt-tech-leads@` | Tech Lead + a senior dev | `roles/owner` on both projects |
-| `mt-developers@` | all devs | dev: `roles/editor` + `secretmanager.secretAccessor` + `cloudsql.client`. prod: `roles/viewer`, `logging.viewer`, `errorreporting.viewer`, `monitoring.viewer`. **No prod secrets, no prod DB** |
-| `mt-alerts@` | Tech Lead + devs on call | alert notifications only (no GCP role) |
+| `gcp-org-admins@` | `hello@`, used only by the Tech Lead | **Org:** Organization Admin, Folder Admin, Folder Creator, Owner, Billing Account Administrator. **Both projects:** `roles/owner`. Receives all budget and monitoring alerts |
+| `membership-tool-developers@` | none yet (devs only have `@aiesec.net` accounts) | dev: `roles/editor` + `secretmanager.secretAccessor`. Cloud SQL instance (in prod): `cloudsql.client`, so devs can reach `membership_dev`; DB `CONNECT` keeps them out of `membership_prod` (§5.3). prod: `roles/viewer`, `logging.viewer`, `errorreporting.viewer`, `monitoring.viewer`. **No prod secrets, no prod DB** |
 
 **Service accounts (least privilege)**
 
@@ -473,25 +487,17 @@ If `hello@` isn't a super admin, whoever is does this once.
 | `gh-deploy-prod@` | prod | `run.admin` (prod), `iam.serviceAccountUser` on `mt-api-prod@`, `artifactregistry.writer`, `cloudsql.admin` (for the on-demand backup), `firebasehosting.admin` |
 | `gh-deploy-dev@` | dev | `run.admin` (dev), `iam.serviceAccountUser` on `mt-api-dev@`, `artifactregistry.writer` on prod repo, `firebasehosting.admin` (dev) |
 
-**Break-glass:** `hello@aiesecaustralia.org` (already MC-shared via Bitwarden, 2FA backup codes
-in Bitwarden) is a member of `gcp-org-admins@`. Use it only if both org admins are unavailable.
-Each use is noted in the incident log.
+**Operator account:** `hello@aiesecaustralia.org` (Bitwarden, held by the Tech Lead only, 2FA
+backup codes in the same item) is the member of `gcp-org-admins@`. If the Tech Lead is
+unavailable, a Workspace super admin resets it and hands it on
+(`docs/access-and-ownership.md` §4).
 
 **GitHub:** in the org's repo, Teams `tech-leads` (admin, required reviewers for `production`)
 and `developers` (write). ≥2 org owners. No GCP secrets in GitHub, only *variables*: project
 IDs, WIF provider name, region.
 
-**Offboarding checklist** (in `docs/access-and-ownership.md`)
-1. Remove the person from Workspace groups (this removes all GCP access).
-2. Remove them from GitHub teams.
-3. Remove them from the Bitwarden collection.
-4. Remove them from Cloudflare / Squarespace / Jira / Snyk if they were members.
-5. If they had prod secret access (tech leads): rotate the prod DB passwords and the EXPA
-   prod client secret (runbook).
-6. If they knew the shared EXPA developer account or `hello@` password: rotate it.
-7. Revoke their app sessions: `UPDATE user_session SET revoked_at = now() WHERE person_id = …`.
-8. Close their `membership` in the app (removes app access).
-9. Hand over: update the owners table in `access-and-ownership.md` with the successor.
+**Offboarding and handover checklist:** `docs/access-and-ownership.md` §6. At each Tech Lead
+handover, the `hello@` login moves to the next Tech Lead and its password is changed.
 
 ## 11. Cost model
 
@@ -515,10 +521,13 @@ GCP bills in the billing account's currency. **Prices below are research estimat
 - The website's Hostmate hosting is **not** counted against this budget (Tech Lead,
   2026-11-09). That leaves comfortable headroom under $500, but the alert stays at
   AU$35/month so surprises show up early.
-- **Budget setup** (`infra/70-budget.sh`):
-  - One budget on the billing account: **AU$35/month**.
-  - Alerts at 50%, 90%, 100% actual and 100% forecast.
-  - Alerts go to `gcp-billing-admins@` and `mt-alerts@`.
+- **Budget setup** (`infra/70-budget.sh`, as built 2026-12-01). The billing account is
+  shared by all of AIESEC Australia's software dev teams, so both budgets watch the whole
+  account, not just these two projects:
+  - **AU$500 per calendar year**: the ceiling for all dev teams' hosting combined.
+  - **AU$35 per month**: the early warning (12 × 35 = 420, under the ceiling).
+  - Each alerts at 50%, 90%, 100% actual and 100% forecast.
+  - Alerts go to `gcp-org-admins@`.
 - **No automatic billing cap.** GCP budgets only alert. An auto-cap means a script that
   disables billing, which **shuts down and can delete resources**, and that fails the
   anti-goals. Instead the runbook says what to do on a 90% alert:
@@ -561,15 +570,16 @@ GCP bills in the billing account's currency. **Prices below are research estimat
 - **dev never holds real member data.** The showcase uses demo data. Real data arrives only
   at the v1 cutover (§6).
 - **No personal-data export.** Nothing in this design exports data. The DB is reachable only
-  by `mt-tech-leads` (prod) through the Auth Proxy, and every such session is visible in
+  by `gcp-org-admins@` (prod) through the Auth Proxy, and every such session is visible in
   Cloud Audit Logs.
 - **The deletion-request workflow stays Phase 2.** Until then, the manual procedure
-  (DEV-63) runs SQL via the Auth Proxy. That happens with tech-lead access, and the
+  (DEV-63) runs SQL via the Auth Proxy. That happens with `gcp-org-admins@` access, and the
   action taken is logged in `audit_log`.
 
 ## 13. Operations
 
-- **Monitoring and alerts** (all to `mt-alerts@aiesecaustralia.org`, never a personal inbox):
+- **Monitoring and alerts** (all to `gcp-org-admins@aiesecaustralia.org`, the `ALERTS_GROUP`
+  in `infra/env.sh`, never a personal inbox):
   - Uptime check on `https://members.aiesecaustralia.org/healthz`, every 5 minutes from 3
     regions. Alert after 2 consecutive failures. `firebase.json` rewrites `/healthz` as
     well as `/api/**` to Cloud Run. The backend serves `/healthz` at the root today, so the
@@ -579,8 +589,8 @@ GCP bills in the billing account's currency. **Prices below are research estimat
   - New error group in Error Reporting: email.
   - Budget alerts (§11).
 
-  "Paging" means email to the group. There's no on-call rota for an MVP; the tech leads
-  check the alerts inbox daily.
+  "Paging" means email to the group. There's no on-call rota for an MVP; the Tech Lead
+  checks the alerts (in the `hello@` inbox, through `gcp-org-admins@`) daily.
 - **Restore test** (also DEV-65's acceptance):
   - Before v1 launch, and then once per term: restore the latest backup to a **temporary
     new instance**.
@@ -641,7 +651,8 @@ showcase.
   staging app with Vite's https mode. Optional, not required.]*
 - Vite `server.proxy: { '/api': 'http://backend:8000' }` (Docker) makes local requests
   same-origin, so the cookie behaves as in prod.
-- Talking to the **dev** database from a laptop (tech leads/devs):
+- Talking to the **dev** database from a laptop (the Tech Lead as `hello@`; devs once they
+  have `aiesecaustralia.org` accounts in `membership-tool-developers@`):
   `gcloud auth login` → `cloud-sql-proxy <instance> --port 5434` → `psql`. The steps are in
   `docs/database-changes.md`.
 
@@ -707,7 +718,8 @@ showcase.
 **Answered by the Tech Lead (2026-11-09):**
 - **Showcase: second week of December 2026** (about 4–5 weeks from now). See §20.
 - The GCP Organization is created with the `hello@aiesecaustralia.org` login. That account
-  then stays in `gcp-org-admins@` as the break-glass account (§10).
+  then stays in `gcp-org-admins@` as the break-glass account (§10). _Changed 2026-12-04:
+  `hello@` is now the operator account for all GCP work, used only by the Tech Lead (§10)._
 - The website's hosting is not part of this budget.
 - The EXPA decks stay out of git.
 - **Don't commit or push** any of this work until the Tech Lead says so.
