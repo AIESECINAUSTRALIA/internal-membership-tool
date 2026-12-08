@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     attributes,
     auth,
+    dev_auth,
     home,
     lcs,
     me,
@@ -17,6 +18,7 @@ from app.api.v1 import (
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
+api_router.include_router(dev_auth.router)
 api_router.include_router(members.router)
 api_router.include_router(lcs.router)
 api_router.include_router(positions_functions.router)

@@ -11,7 +11,11 @@ from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
 from app.api.router import api_router
-from app.config import get_settings
+from app.config import check_dev_login_is_local, get_settings
+
+# Stop here, before serving anything, if the local dev sign-in is switched on
+# somewhere that isn't a laptop (docs/auth.md, "Local dev sign-in").
+check_dev_login_is_local(get_settings())
 
 app = FastAPI(title="AIESEC Australia — Membership Tool API")
 

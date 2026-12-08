@@ -116,3 +116,7 @@ Thumbs.db
 # AIESEC International's EXPA developer guides: kept out of git (Tech Lead, 2026-11-09).
 # Get them from aies.ec/developer-guides or the MC shared drive.
 12. Dev guides/
+
+# Real data exports (spreadsheets, CSVs from the national dashboard). Never commit.
+/*.xlsx
+/*.csv

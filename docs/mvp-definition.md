@@ -1,0 +1,816 @@
+# MVP definition for the demo
+
+**Status:** agreed, 2026-12-08. The build plan is at the end. **Owner:** Tech Lead (sole developer until the demo).
+**Budget:** about 30 working hours. **Hosting:** decided later, out of scope here.
+
+This doc says what each part of the app must do **for the demo**, what already exists,
+what is left to build, and what is cut. The full product is in
+`docs/membership-tool-requirements-spec.md` ("the spec"). This doc does not replace it.
+Where the two disagree, this doc wins **until the demo** only.
+
+Places marked **DECIDE** still need an answer before that part is built.
+
+---
+
+## 0. Decisions
+
+| # | Question | Answer (2026-12-07) |
+|---|---|---|
+| D1 | KPI list per function, and its period | **Tech Lead fills in `docs/template_metrics.md`.** Until then the placeholder catalog stays. |
+| D2 | What "existing data" is | **An existing sheet**, exported to the CSV format in part 2. |
+| D3 | Real or demo member data | **Demo data first.** Real data only if time is left, and only on the demo host, never in the repo or on a laptop's dev DB. The DEV-86 gate assumed Cloud SQL, so restate it for the chosen host before loading real people. EXPA exchange numbers are aggregates and are real from day one. |
+| D4 | EXPA environment | **Production.** Client id and secret (sign-in) and a dev token (reading data) both go in `.env`. See part 3, "Credentials". |
+| D5 | Which LC(s) | **Two views: an MC view and an LC view. The LC is Melbourne University (MU).** MU gets full demo data. The other Australian LCs get light data so the MC view has something to compare. |
+
+### The two demo views
+
+| | LC view (MU) | MC view |
+|---|---|---|
+| Who | MU LCP, LCVPs, TLs and members (demo personas) | MCP / MCVPs (demo personas) |
+| Sees | MU only. Their function by default, the whole LC for the LCP | All LCs, with an LC selector and an Australia-wide total |
+| Exchange numbers | MU's funnel (EXPA office id 1496) | MC Australia total (office id 1591), plus a per-LC breakdown |
+| Membership | Add / move / extend within MU | Add to any LC, or to the MC |
+
+The presenter signs in with EXPA as one real account. To show both views, give that
+account's `person` row a membership in each view, or switch to a demo persona with
+mock sign-in on **local only**. **DECIDE:** which of the two you'll use on the day.
+
+---
+
+## 0A. What the existing tool does (AA2026 National Data Dashboard)
+
+Read 2026-12-08 from `AA2026 National Data Dashboard.xlsx` (repo root, git-ignored, never
+commit it) and its Apps Script. This is what the demo is compared against.
+
+**Two kinds of numbers:**
+
+| Kind | Examples | Grain | How it gets in today |
+|---|---|---|---|
+| **Productivity** (lead measures) | BnM: accounts engaged, stalls, lecture bashes. oGV: initial/final contact, CC booked/sat, IR calls. BD/ER: lead gen, lead con, meetings | Per LC, per **week** | Typed into LC sheets, pulled into the national sheet with `IMPORTRANGE` |
+| **Performance** (lag measures) | oGV funnel: open, applied, accepted, approved, approval broken, realised, realisation broken, finished, completed. Process times. FnG: revenue, expenses, cash at bank. TM: MX funnel, HR size, retention, NPS/LPS. BD/ER: contracts, revenue | Per LC, per week or month | oGV funnel and process times: **Apps Script calling the EXPA Analytics API**. The rest: typed in by LCs |
+
+**Everything is goal vs actual.** For each LC × metric × month there's a goal ("LC Goals" tab).
+Each cell shows **G** (goal), **A** (actual), **GvA** = A ÷ G and **GAP** = A − G, by week, by month
+and for the year to date.
+
+**Productivity Score** for a function = the **average GvA** across that function's metrics
+that have a non-zero goal (`AVERAGEIF(goal<>0, GvA)`). Shown with "−1", meaning how far
+above or below 100% it is.
+
+**Derived ratios:** conversions such as SU→OPEN %, OPEN→APP %, APP→ACC %, LeadGen→Meeting %
+and APD per member. These are calculated, never typed in.
+
+**Weeks are tied to the month, not ISO weeks.** A week never crosses a month boundary
+(e.g. Jan W1 = 1–11, Feb W1 = 1–8, Apr has W5 = 27–30). The schedule is the "Data
+Cleaning" tab and the script's `WEEK_SCHEDULE`. The demo uses the same calendar, or the
+numbers won't match.
+
+**EXPA automation (Apps Script):**
+- Weekly: one `performance_v3` call on office 1591 per week. It reads `doc_count` for
+  `open_ogx`, `o_applied_7`, `o_an_accepted_7`, `o_approved_7`, `o_approval_broken_7`,
+  `o_realized_7`, `o_realization_broken_7`, `o_finished_7`, `o_completed_7` for 9 LCs.
+  GV only, because GTa and GTe aren't tracked.
+- Monthly, for each LC: a `conversion_v2` call (`conversion_v2[office_id]`,
+  `conversion_v2[status]=sign_up`, `programmes[]=7`, `conversion_v2[type]=person`). It reads
+  `analytics.sign_up_to_applied_time`, `applied_to_matched_time` and
+  `matched_to_approved_time`, which are process times in days.
+
+**Other tabs:** "MC SONA Output" is the **SONA report layout**, which partly answers the
+spec §7 TODO. "LC GFB" is LC finance by month. "TM Data" is still empty.
+
+**Known flaws to avoid:** the year-to-date column **sums** every row, including Event NPS
+and Cash at Bank, which should be an average and the latest value. Access tokens are
+written straight into the script.
+
+### What this changes in the demo
+
+Decided by the Tech Lead on 2026-12-08: items 1–6 as written. For the metric list, shared
+metrics are stored once, Event NPS is left out of the demo, the labels are fixed and Home
+defaults are set (`docs/template_metrics.md`).
+
+1. **Goals and GvA are in the demo.** Without them it looks weaker than the sheet. Add a
+   `kpi_goal` table (LC × metric × month → value). Goals come from the seed (demo) or the
+   "LC Goals" tab (real), with no goal-editing screen yet. GvA, GAP and Productivity Score
+   are calculated in queries.
+2. **A `reporting_week` table** seeded with the 2026 calendar above. Tracking enters
+   values per reporting week. Months and years roll up from weeks.
+3. **Each metric stores how to combine values**: `sum` (counts), `average` (NPS, process
+   time, ratings) or `latest` (cash at bank, HR size). This fixes the sheet's
+   year-to-date bug.
+4. **Metrics shared across functions** (e.g. `initial_contact` for all exchange functions):
+   each metric is stored once, and a `function_metric` link table says which functions see it.
+5. **EXPA numbers are synced, not fetched on every page view.** `make expa-sync` does what
+   the Apps Script does: weekly funnel counts and monthly process times, for every LC, into
+   one table of aggregate counts (no personal data). A year of weekly charts would
+   otherwise need ~50 EXPA calls per page load. **This replaces DEV-91's "no copy in our
+   database"**: the copy holds counts only. Run on demand for the demo; a schedule comes later.
+6. **Productivity is tracked per member** (new) and rolls up to the LC per week (what the
+   sheet has). That's the main thing the tool adds over the sheet.
+7. **LC-level performance (FnG, TM, BD/ER, LCP): a few are in the demo** (Tech Lead,
+   2026-12-08). They will likely come **from SONA**, run in this tool as a **governance**
+   feature: each LC submits its monthly SONA, and its figures become the LC's performance
+   numbers. **Design: section 9.** In short, a SONA number question linked to a metric
+   writes that LC's monthly value when the form is submitted.
+8. **Post-demo:** the rest of the LC-level performance metrics, the full SONA report
+   output, a goal-editing screen, importing the sheet's history.
+
+---
+
+## 1. EXPA sign-in
+
+**Goal:** sign in with EXPA, land on Home. No other sign-in in a deployed demo.
+
+**Already built:** backend OAuth exchange, sessions, `expa_id` linking (DEV-82). Frontend
+"Sign in with EXPA" and not-allocated page (DEV-83). Mock sign-in for local dev.
+
+**Left to do:**
+- Live test against **EXPA production** (D4), end to end (login → Home → logout → session
+  expiry). Check that the production app's registered redirect URI includes
+  `http://localhost:8000/api/v1/auth/callback` for local testing, or test from the demo
+  host once it exists. EXPA requires https redirect URIs (deck 01), which may rule out
+  localhost.
+- Make sure every person who will present has a `person` row with their AIESEC email
+  and an active membership, or they'll hit not-allocated.
+- Register the demo host's callback URL on the EXPA developer app once hosting is chosen.
+
+**Out:** separate Admin console sign-in flow changes. It already reuses EXPA.
+
+**Estimate:** 1.5 h
+
+---
+
+## 2. Data injection
+
+**Goal:** the demo opens on a populated app: LCs, people, memberships, teams, and
+several months of KPI records, so every chart has something to show.
+
+**Already built:** lookup seeds (`seed_lookups.py`, older baseline), placeholder KPI
+catalog (`seed_attributes.py`), `record_kpi` write path, Admin console screens to add
+people and memberships one at a time.
+
+**To build:**
+1. **Seed alignment** (data-model.md "Known differences"): seven positions with level and
+   rank, the fifteen functions from spec §2, retire `igv` / `igte` / `mkt`.
+2. **Demo catalog:** the KPIs from D1 as `attribute` rows, plus a `home_chart_default`
+   per function.
+3. **Demo seed script** (`make seed-demo`, idempotent): every Australian LC and the MC,
+   with state and EXPA office id. Terms 26.1 / 26.2. **MU in full** (LCP, an LCVP per main
+   function, 2–3 teams per function, about 40 members). The other LCs light (5–10 members
+   each, fewer metrics). An MC team (MCP, MCVPs). About 80–100 fictional people in total with `@aiesec.net`-style addresses that can't
+   receive mail, memberships across positions and functions, and KPI records spread
+   over the last ~6 months with a realistic trend. The presenters' own rows are added
+   from an env var or a small local file, never committed.
+4. **Import from the existing sheet (post-demo, see "Order and hours"):** a one-off script (`make import-sheet dir=…`) that
+   reads the CSV files below and writes them through the existing repository functions
+   (`admin_people`, `record_kpi`), so all validation and audit rules apply. CLI only, no
+   upload UI. The demo seed itself is written in the same CSV format, so the importer is
+   tested on fictional data before it ever sees real data.
+
+**Out:** CSV import screen in the app (DEV-55), custom-field values (privacy brief Q9).
+
+**Estimate:** in step 1 of the build plan. The importer is post-demo.
+
+### Sheet format for import
+
+Export each tab of the sheet as its own CSV, UTF-8, with these **exact header names**.
+One folder holds all four files. Rows that fail validation are reported with their row
+number, and **nothing** is written until the whole folder is clean.
+
+Lookup values (LC, position, function) use the **keys** from spec §2 and the `lc` table,
+not labels, so a renamed label never breaks an import. Dates are `YYYY-MM-DD`.
+
+**`teams.csv`**: one row per team.
+
+| Column | Required | Example | Notes |
+|---|---|---|---|
+| `lc` | yes | `MU` | LC name as in the `lc` table |
+| `function` | yes | `ogv` | Function key |
+| `term` | yes | `26.2` | Term name |
+| `team_name` | yes | `oGV Team 1` | Unique within LC + function + term |
+
+**`members.csv`**: one row per membership. A person with two functions has two rows.
+
+| Column | Required | Example | Notes |
+|---|---|---|---|
+| `aiesec_email` | yes | `jane.doe@aiesec.net` | Joins rows for the same person. The only contact detail allowed |
+| `full_name` | yes | `Jane Doe` | Must match on every row for the same email |
+| `lc` | yes | `MU` | |
+| `position` | yes | `team_leader` | Position key. Level must match the LC (spec §3.6) |
+| `function` | for non-presidents | `ogv` | Blank for LCP / MCP (they get `president`) |
+| `start_date` | yes | `2026-07-01` | |
+| `end_date` | yes | `2026-12-31` | |
+| `team_name` | no | `oGV Team 1` | Must exist in `teams.csv` for that LC + function |
+| `leads_team` | no | `yes` | `yes` makes this membership the team's leader |
+| `is_primary` | no | `yes` | At most one `yes` per person. Defaults to the highest position |
+
+No phone numbers, personal emails, birthdays or free-text notes. The importer rejects
+any column it doesn't know, so these can't slip in by accident.
+
+**`kpis.csv`**: one row per person per metric per period.
+
+| Column | Required | Example | Notes |
+|---|---|---|---|
+| `aiesec_email` | yes | `jane.doe@aiesec.net` | Must be in `members.csv` or already in the DB |
+| `function` | yes | `ogv` | Picks which of the person's memberships it counts for |
+| `metric` | yes | `info_sessions_run` | Metric key from `docs/template_metrics.md` |
+| `period_start` | yes | `2026-11-01` | |
+| `period_end` | yes | `2026-11-30` | Within the membership's dates |
+| `value` | yes | `3` | A number. Blank cells in the sheet are skipped, not imported as 0 |
+
+**Converting a wide sheet.** If the sheet has one column per metric (e.g. `Name | Week |
+Info sessions | Calls`), that's fine: send one tab as-is and the conversion to the long
+`kpis.csv` above is a small script step. Write the mapping (sheet column → metric key)
+in `docs/template_metrics.md` under "Questions".
+
+---
+
+## 3. EXPA exchange data
+
+**Goal:** the Data page (and the MC/President Home) shows real outgoing exchange numbers per
+LC for a chosen date range: applied, accepted, approved, realised for GV, GTa, GTe.
+Aggregate counts only, nothing per person. Follows DEV-91.
+
+**Already built:** `backend/scripts/expa_explore.py` (`make expa-explore`), a read-only
+script that prints counts only. Run it first: it shows what EXPA actually returns before
+anything is designed around it.
+
+**What EXPA offers** (from the dev guides; to confirm with the script):
+
+| Source | What it gives | Use in the demo |
+|---|---|---|
+| Analytics API (`analyze.json`, deck 03) | One call per date range and office: for each product (GV 7, GTa 8, GTe 9) and stage (applied, matched, accepted, approved, realised, finished, completed) the number of applications and of unique people, plus opens. The response has the requested office's totals **and one block per sub-office**, so a single call on MC Australia gives every LC. | **Yes**: the exchange funnel on Home and Data |
+| GraphQL `committee(id)` | Office names, tags and sub-offices | **Yes**: LC ↔ office id mapping |
+| GraphQL `memberPositions` | Member positions per office: function, role, term, dates | **Later**: a possible real source for memberships (D3), instead of the sheet. Personal data, so it follows the D3 rules |
+| GraphQL `allOpportunityApplication` | Per-application records | **No**: per-person data, and Phase 2 (exchange pipeline) |
+
+**Confirmed live, 2026-12-07** (`make expa-explore` with an MC-level dev token, EXPA production):
+
+- The default analytics URL works: `GET https://analytics.api.aiesec.org/v2/applications/analyze.json`
+  with `access_token`, `start_date`, `end_date`, `performance_v3[office_id]`. One call on
+  `1591` returned all 24 Australian sub-offices.
+- **The counts are wrapped**: `{"response": {...counts...}, "cached_at", "is_cached_response"}`.
+  The 2024 guide shows them unwrapped. Read `response`.
+- Each cell is `{"doc_count": applications, "applicants": {"value": unique people}}`.
+  Opens are `open_o_programme_<product>.doc_count`. There are also `*_total` keys and
+  `approval_broken_total` / `realization_broken_total`.
+- In 2026-06-10 to 2026-12-07, Australia had 383 GV applications, 59 approved and 32
+  realised. MU had 201 applications and 27 approved. GTa and GTe had applications only. The
+  demo's exchange section will be mostly GV.
+- `memberPositions` is readable: 4,689 positions on record for Australia, 569 for MU.
+  That's a possible real source of memberships later (D3 rules apply).
+
+**Office ids** (live): MC Australia `1591`, University of Melbourne `1496`. **Active LCs:**
+MU `1496`, RMIT `1702`, UNSW `590`, USYD `656`. **Expansions:** Macquarie `1534`,
+Monash `610`, UTS `2852`, UWA `671`, Murdoch `3909`. EXPA also has an office called
+"MC Australia" (`2460`, typed LC) with no exchange numbers. The rest are marked
+`[Closed]`. The demo seed creates the active LCs and expansions only.
+
+**Credentials:** two kinds, both in `.env`, never committed or pasted into a chat or ticket.
+
+| Variable | What | Used for |
+|---|---|---|
+| `EXPA_CLIENT_ID` / `EXPA_CLIENT_SECRET` | OAuth app credentials | Sign-in only (part 1) |
+| `EXPA_ACCESS_TOKEN` | An EXPA dev token | Reading analytics and office data. It sees exactly what its owner sees |
+
+- **Exploring locally:** the developer's own dev token is fine.
+- **The deployed demo:** a token from the **shared MC EXPA account**, never a personal
+  one. Otherwise the demo's data breaks when that person leaves or changes role. Find
+  out whether dev tokens expire.
+- **Post-demo option:** query EXPA with each user's own sign-in token instead of one
+  shared token, so EXPA's permissions apply per person. That means storing live tokens
+  server-side and refreshing them, so it's not for the demo.
+
+**To build** (synced, not live: section 0A item 5):
+- `lc.expa_office_id` (nullable, add-only migration), filled in for every LC by the seed.
+- `make expa-sync`: for each reporting week, one `performance_v3` call on office 1591,
+  storing every LC's GV/GTa/GTe stage counts (applications and unique people), opens
+  and broken counts. Monthly `conversion_v2` process times per LC. Stored in an
+  aggregate-only table. Re-running overwrites, never duplicates. A bad EXPA response
+  stops with a clear message and leaves stored data untouched.
+- `GET /api/v1/exchange/summary?start=&end=` reads the stored counts. MC sees every LC
+  and the total, an LC user only their own LC (scope applied in the query).
+- Tests with EXPA stubbed.
+- A funnel table with GvA on the Data page, using the shared date range.
+- `docs/exchange-data.md`: endpoint, parameters, how to make and rotate the token, how to
+  run the sync.
+
+**Risk** (largely retired): the URL, parameters and response shape were confirmed live on
+2026-12-07, and the Apps Script uses the same call. `conversion_v2` hasn't been tried
+from here yet.
+
+**Estimate:** 3 h (step 4)
+
+---
+
+## 4. Home
+
+**Goal:** after sign-in, everyone sees a summary for **their own function**, scoped to
+what they're allowed to see.
+
+**Already built:** `GET /api/v1/home/chart` (one KPI by month, default per function,
+optional picker, spec in `docs/home-chart.md`). `HomePage.tsx` doesn't draw it yet.
+
+**Demo layout** (same blocks for everyone; content follows function and scope):
+
+| Block | Content |
+|---|---|
+| GvA tiles | This month's Productivity Score and GvA for the function's main metrics (MC/LCP: per function). Reuses the Data page query |
+| Trend chart | The existing home chart: default KPI for the function, by month, with the KPI picker |
+| Exchange snapshot | **Cut first if short.** For exchange functions, presidents and MC: this month's applied → approved → realised |
+
+**Rules:** presidents (`president` function) see the whole LC; MC sees all LCs. This
+answers home-chart.md question 4 for the demo. A viewer with no data sees 0 / "No data
+exists".
+
+**To build:** wire the chart and the tiles in `HomePage.tsx`. The tiles call the Data
+page's GvA endpoint for the current month, so there's no new endpoint.
+
+**Estimate:** 1 h (step 7)
+
+---
+
+## 5. Membership management
+
+**Goal:** the Membership summary works end to end against the real backend: list,
+search, add (including transfer by existing email), extend term, move to team.
+
+**Already built:** backend endpoints for all of these (`members.py`, DEV-43/47). Admin
+console People and Memberships screens.
+
+**Known gaps:** `httpApi.ts` still takes positions, functions and some reference data
+from the mock (the "KNOWN GAP" comment near line 227), so mock and backend keys don't
+fully match. Teams may not be fully wired.
+
+**To build:**
+- Serve positions/functions/teams from the backend and drop the mock fallback for
+  everything this page uses.
+- Click through every action as LCP, LCVP, TL and MC on the seeded data, fix what breaks.
+- First/last name split (spec §2A.5) is **cut** for the demo: keep `full_name`.
+
+**Out:** permissions table on this page (spec §2A.5, last bullet).
+
+**Estimate:** 1.5 h (step 2)
+
+---
+
+## 6. Tracking
+
+**Goal:** a member or leader can enter KPI values for a period and see their history,
+for their own function. A leader can do the same for people below them.
+
+**Already built:** `kpi_record` table and `record_kpi` (validation, team resolution).
+`TrackingPage.tsx` has the "My tracking" / "Track someone" layout with empty tables.
+
+**Demo behaviour:**
+- **Period:** productivity metrics are weekly. The form picks a **reporting week** from
+  `reporting_week` (the sheet's month-bound calendar, section 0A), not free dates. A
+  record's `period_start`/`period_end` are that week's dates. "Per event" metrics are
+  entered as a count for the week.
+- **My tracking:** function switcher (if more than one function) → one row per KPI for
+  the chosen period → enter or edit values → save. Below it, a history table (period,
+  KPI, value, recorded by).
+- **Track someone:** pick a person in scope and below your rank (rule already in
+  `permissions.py`) → the same form, saved with `source = leader`.
+- **Team grid (stretch):** a leader enters one KPI for every team member for a period in
+  one table. Build only if time is left.
+- Edits update the existing row for that member + KPI + period (no duplicates) and are
+  audit-logged.
+
+**To build:**
+- `GET /api/v1/tracking/{membership_id}?start=&end=` and
+  `PUT /api/v1/tracking/{membership_id}` (bulk upsert for one period), with the
+  permission + rank checks.
+- Frontend form + history table on `TrackingPage.tsx`.
+
+**Out:** CSV import UI (DEV-55), reminders, per-function self-reporting rules (allow
+self-reporting for all functions in the demo), team grid.
+
+**Estimate:** 4 h (step 3)
+
+---
+
+## 7. Data (analytics)
+
+**Goal:** answer "how is my LC / function / team doing over this date range?" with
+tables and a chart, plus an Australia-wide view for MC.
+
+**Already built:** `DataPage.tsx` layout (scope toggle, LC selector, date pickers, empty
+table and chart), `sum_by_function` rollup.
+
+**Demo behaviour** (modelled on the sheet's Productivity and Performance dashboards):
+- Custom date range (already in the UI) applies to everything. Presets: this month, this
+  term, year to date.
+- **GvA table:** one row per metric, grouped by function, with **G / A / GvA / GAP** for
+  the range, plus each function's **Productivity Score**. Actuals combine by the metric's
+  aggregation (`sum` / `average` / `latest`). Goals for the range are the sum of the
+  monthly goals it covers, prorated by days for part months.
+- **Breakdown:** the same table one level down (MC → by LC, LC → by function, function →
+  by team, team → by member), plus member headcount.
+- **Performance section:** the oGV funnel from the EXPA sync with GvA, the oGV
+  conversion % (OPEN→APP, APP→ACC, ACC→APD, APD→RE), and the SONA-linked LC metrics.
+- **Chart:** one simple chart, a selected metric's weekly actuals against the goal line.
+- **Australia-wide:** MC only, the same query with the LC filter removed.
+- Person-level rows can be shown but never exported.
+
+**To build:** `POST /api/v1/analytics/gva` (scope, LC, date range, group-by) computed by
+query from `kpi_record`, `kpi_goal`, the EXPA sync table and SONA-linked values, with the
+scope filter in SQL. Then wire the table and chart.
+
+**Out (post-demo):** the report generator (graph builder) and NAMs / MTR. The
+"Report generator" button stays as the existing "not built yet" dialog.
+
+**Estimate:** 4.5 h (step 5)
+
+---
+
+## 8. Settings
+
+**Goal:** nothing broken. Settings is a placeholder in the spec, apart from MC managing
+functions.
+
+**To build:** check that the MC Functions screen saves through the backend
+(`positions_functions.py`), not the mock. Everything else stays a placeholder.
+
+**Estimate:** 0.5 h
+
+---
+
+## 9. SONA (governance)
+
+**What SONA is** (Tech Lead, 2026-12-08): a **monthly form** each LC's leaders fill in.
+
+- **Questions are written by the MC.** OD collates them. Each MCVP writes the questions
+  for the LC department heads in their function.
+- **Three sets of questions:**
+  - **Network** questions, answered by every LCVP.
+  - **Function** questions, answered by the LCVP of that function (oGV questions for the
+    oGV VP, and so on).
+  - **LCP** questions, answered by the LCP. LCPs answer **only** these.
+- **Answer types:** short answer, paragraph, number. Mostly qualitative.
+- **The form shows that month's data** next to the questions: the VP's function numbers
+  with GvA, and EXPA numbers for exchange functions. People answer looking at the facts.
+- **The MC reads the compiled output**, one block per function per month across all LCs
+  (the sheet's "MC SONA Output" tab).
+
+**How it fits the data model** (proposal):
+
+| Table | Holds |
+|---|---|
+| `sona_question` | Month, set (`network` / `function` / `lcp`), function (for function questions), answer type (`short` / `paragraph` / `number`), prompt, order, optional linked metric, active |
+| `sona_submission` | LC, month, respondent's membership, status (`draft` / `submitted`), submitted at |
+| `sona_answer` | Submission, question, `value_text` or `value_number` |
+
+- **LC-level performance comes from number questions linked to a metric.** A number
+  question such as "Total revenue this month" or "HR size" links to a metric. When the
+  SONA is submitted, the number becomes that LC's value for the month. It then shows on
+  the Data page with GvA, like every other metric. This answers section 0A item 7: no
+  separate entry screen, and the values are monthly, per LC, and not tied to a member.
+- **Who answers what** follows the respondent's active membership: an LCVP gets network
+  questions plus their function's, and an LCP gets LCP questions only. A person with two
+  VP functions gets both function sets.
+- **Who sees answers:** the respondent and their LCP see their own LC. MC sees all LCs.
+  Other LCs never see each other's answers (`lc` vs `all` scope, as everywhere else).
+- **Audit-logged** when a submission is created or submitted.
+- **Free text is personal data** if someone writes about a person. The form tells people
+  not to name members. A deletion request covers SONA answers too.
+
+**Demo slice (if the budget allows, see below):** questions loaded by seed (no
+question-writing screen yet), the monthly form with that month's data beside it, submit, a
+read-only MC compiled view, and 2–3 number questions linked to metrics (e.g. total
+revenue, HR size, new contracts).
+
+**Post-demo:** a question-writing screen for OD and MCVPs, deadlines and reminders,
+copying last month's questions, PDF/print output.
+
+**Decided (Tech Lead, 2026-12-08):**
+- **Core questions every month, plus variable questions for specific months.** In
+  `sona_question`, `month` is empty for a core question (asked every month) and set for a
+  variable one (asked that month only). Retiring a core question sets `active = false`,
+  so past answers keep their question.
+- **One submission per person per month.** Two oGV VPs in one LC give two submissions.
+  - Consequence for linked number questions: if two people answer the same LC metric for
+    the same month (e.g. two FnG VPs both give revenue), the **most recently submitted**
+    answer is the LC's value. The MC view shows both answers, so a mismatch is visible.
+- **SONA is in the demo.** The time comes from trimming other steps (see "Order and hours").
+
+**Still to decide:** can a submission be edited after it's submitted, and until when?
+Default for the demo: editable until the end of the following month, then locked.
+
+---
+
+## 10. Replacing the existing tool
+
+The national dashboard (section 0A) is to be **replaced** by this tool, not run alongside
+it. The demo shows the replacement working. Full replacement (v1) needs everything the
+sheet does today:
+
+| The sheet does | This tool | When |
+|---|---|---|
+| Weekly productivity per LC × function | Tracking per member, rolled up per LC per reporting week | Demo |
+| Goals per LC × metric × month ("LC Goals") | `kpi_goal`, loaded by seed | Demo. **LCs submitting their own goals: v1** |
+| G / A / GvA / GAP, Productivity Score | Calculated in queries | Demo |
+| oGV funnel from EXPA (weekly) + process times (monthly) | `make expa-sync` | Demo (on demand). **Scheduled sync: v1** |
+| Conversion % (SU→OPEN, LeadGen→Meeting…), APD per member | Calculated in queries. Per member uses real headcount from memberships | Demo for oGV. **Rest: v1** |
+| FnG, TM, BD/ER, LCP performance | SONA number questions linked to metrics | 2–3 in demo. **Rest: v1** |
+| MC SONA Output | SONA compiled view | Demo (read-only). **Question writing: v1** |
+| GV sign-ups ("SU Data", BnM # GV SU) | EXPA. Sign-ups aren't in `performance_v3`, so another query is needed | **v1**, after exploring |
+| TM data | Not defined in the sheet either | Later |
+
+---
+
+## Cut for the demo, flagged as post-demo
+
+These are in the spec's MVP but not in this demo. They are cut, not dropped:
+
+- `permission_matrix` as a DB table and its editing screen. The baseline stays in code
+  (`app/core/permissions.py`) for the demo.
+- Report generator, NAMs / MTR. (SONA is in, section 9.)
+- CSV import UI, sheet importer, team grid entry.
+- Editing which functions see a metric, and goals, in the Admin console (seeded only).
+- First/last name split, removal of `personal_email` / `phone` columns.
+- Level-match DB trigger (spec §3.6). The application check stays.
+- Deployment and hosting.
+
+---
+
+## Order and hours
+
+Build in this order. Each step leaves the app demoable. Revised 2026-12-08 after reading
+the existing dashboard (section 0A) and adding SONA (section 9). The Tech Lead chose to
+trim other steps to fit SONA. Step L was added when planning: without it nothing can be
+tested locally against the real backend.
+
+| Step | Part | Hours | Running total |
+|---|---|---|---|
+| 0 | EXPA explored, metric list filled in, existing tool read | 1 (done) | 1 |
+| L | Local dev sign-in as a seeded person (build plan L) | 1 | 2 |
+| 1 | Schema: `function_metric`, metric aggregation, `reporting_week`, `kpi_goal`, `lc.expa_office_id`. Seed alignment, real metric catalog, MU/MC demo seed with goals | 6 | 8 |
+| 2 | Membership fixes: only what the demo clicks (part 5) | 1.5 | 9.5 |
+| 3 | Tracking per reporting week, no team grid (part 6) | 4 | 13.5 |
+| 4 | `make expa-sync` + exchange funnel (part 3) | 3 | 16.5 |
+| 5 | Data page: GvA tables like the sheet (productivity + oGV performance), date range, MC/LC. Simple chart, no builder (part 7) | 4.5 | 21 |
+| 6 | SONA: question/submission/answer tables, seeded questions, monthly form with that month's data, submit, MC compiled view, 2–3 linked number questions (section 9) | 6 | 27 |
+| 7 | Home: GvA tiles + the existing chart (part 4) | 1 | 28 |
+| 8 | EXPA sign-in live test + Settings check (parts 1, 8) | 1 | 29 |
+| 9 | Full click-through rehearsal, fixes | 1.5 | 30.5 |
+
+Step 0 (exploring, 1 h) is done. The sheet importer (real productivity history) moves to
+post-demo, so the demo's real data is the EXPA numbers. **The plan is 0.5 h over and has
+no slack.** If a step overruns, cut from: the Home exchange snapshot, then the Home
+tiles, then the SONA MC view (show one LC's submission instead), then the Data page chart.
+
+Each step is one branch and PR (`feat/DEV-XX_...`), with `make lint` and `make test`
+green before merging.
+
+---
+
+## Build plan
+
+Small tasks, in order. Each one is **0.25–1.5 h**, ends with something you can check, and
+can be committed alone. Hours add up to the step totals in "Order and hours".
+
+### How to work each task
+
+1. Branch per **step** (`feat/DEV-XX_<step-name>`), a commit per **task**
+   (`feat: DEV-XX <task id> <what>`).
+2. Backend first, with a test, then the UI.
+3. Before each commit: `make lint` and `make test`. If you added a migration, check there's
+   exactly one Alembic head (CLAUDE.md, pre-push checklist).
+4. A schema change updates `docs/data-model.md` in the same commit. An Admin console change
+   updates `docs/admin-guide/`.
+5. Tick the task here (`[x]`) when it's merged.
+
+**Ground rules for every task:** scope filters go in SQL, never in the UI. Every write goes
+through a repository function and is audit-logged. No personal data in audit diffs, logs or
+the EXPA sync table. Nothing real in the seed.
+
+---
+
+### Step L: local dev sign-in (1 h)
+
+Without this, the real backend can only be reached through EXPA sign-in, which may not
+work on localhost and gives you one account. You need to switch between MU LCP, an oGV
+TL and an MCVP to test anything.
+
+- [x] **L.1 Backend dev login** (0.5 h)
+  - `POST /api/v1/auth/dev-login {email}` creates a normal server-side session for an
+    existing, active, allocated person, exactly like the EXPA callback does after its
+    identity check. Audit-logged as `auth.dev_login`.
+  - Enabled only when `DEV_LOGIN_ENABLED=true`. **The app refuses to start** if it's
+    enabled and `APP_BASE_URL` isn't `http://localhost…` (CLAUDE.md: a mock sign-in must
+    never be enabled on a deployed environment). Off in `.env.example`.
+  - Files: `backend/app/api/v1/auth.py`, `backend/app/config.py`, `backend/app/main.py`.
+  - Done when: tests cover enabled, disabled (404), unknown email (same message as EXPA's
+    not-allocated), and the startup refusal.
+- [x] **L.2 Frontend dev mode** (0.5 h)
+  - `VITE_AUTH_MODE=dev`: the real HTTP API with a sign-in page listing the seeded demo
+    personas (fetched from a dev-only `GET /api/v1/auth/dev-personas`, same guard). A
+    production build ignores `dev`, as it does `mock`.
+  - Files: `frontend/src/api/authMode.ts`, `frontend/src/api/index.ts`,
+    `frontend/src/pages/SignInPage.tsx`.
+  - Done when: you can sign in as two different seeded people in turn, and
+    `docs/auth.md` has a "dev mode" row.
+
+---
+
+### Step 1: foundation (6 h)
+
+- [ ] **1.1 Seed alignment** (1 h)
+  - Data migration: the seven positions with level and rank, and the fifteen functions
+    from spec §2. Deactivate `igv`, `igte`, `mkt` (never delete). `seed_lookups.py`
+    matches, for fresh databases.
+  - Done when: a fresh `make bootstrap` gives exactly the spec §2 lists, and
+    `docs/data-model.md` "Known differences" drops the two seed rows.
+- [ ] **1.2 Metric schema** (1 h)
+  - Migration: `function_metric (function_id, attribute_id)` with a unique pair, and
+    `attribute.aggregation` (`sum` / `average` / `latest`, default `sum`, CHECK constraint).
+  - Repository: `metrics_for_function(function_id)`. `check_kpi_for_function` (home chart
+    default, `record_kpi`) accepts a metric linked to the function. `attribute.function_id`
+    stays for old rows.
+  - Rollups respect `aggregation`: `sum_by_function` and the home chart use it.
+  - Done when: tests show one metric visible to two functions, an `average` metric not
+    summed, and `record_kpi` refusing a metric not linked to the membership's function.
+- [ ] **1.3 `reporting_week`** (0.5 h)
+  - Table `reporting_week (id, year, month, week_no, start_date, end_date)`, unique and
+    non-overlapping. Migration seeds 2026 from the Apps Script's `WEEK_SCHEDULE`.
+  - Repository: `week_containing(date)`, `weeks_between(start, end)`.
+  - Done when: tests show every 2026 day falls in exactly one week. The doc notes that
+    **2027's calendar must be added before 1 Jan 2027**, as data, in the Admin console
+    later.
+- [ ] **1.4 `kpi_goal`** (0.5 h)
+  - Table `kpi_goal (lc_id, attribute_id, month (first day of month), value)`, unique on
+    the first three. Repository: `goals_for(lc_ids, attribute_ids, start, end)`.
+  - Done when: tested, and documented in `docs/data-model.md`.
+- [ ] **1.5 `lc.expa_office_id` and `lc.short_code`** (0.25 h)
+  - Nullable, unique. `short_code` is the sheet's names (USYD, UNSW, UTS, MQ, MU, MON,
+    RMIT, UWA, MUR), used in tables and the CSV format.
+- [ ] **1.6 Real metric catalog** (0.75 h)
+  - `backend/app/seeds/seed_metrics.py`: the metrics from `docs/template_metrics.md` as
+    Python data, each linked to its functions, plus Home defaults. Deactivate the
+    placeholder KPIs from `seed_attributes.py`. Event NPS: seeded, `average`, inactive.
+  - LC-level performance metrics for SONA (section 9), seeded inactive in Tracking because
+    they come from SONA: `total_revenue` (sum), `hr_size` (latest), `new_contracts` (sum).
+  - Done when: `make seed` loads the catalog, and the oGV function shows 5 metrics.
+- [ ] **1.7 Demo seed** (2 h)
+  - `make seed-demo`, refusing to run unless the DB has no demo data (`--reset` wipes demo
+    rows only, by a marker). Everything goes through repository functions.
+  - LCs from section 3 with state, office ID and short code. MC. Terms 26.1 and 26.2.
+  - **MU:** LCP, LCVPs for oGV, oGTa, BnM, BD, ER, FnG, TM; 2–3 teams per exchange and
+    marketing function, about 40 members. **Other LCs:** 5–10 members each. **MC:** MCP and
+    MCVPs.
+  - Weekly `kpi_record` values from Jan 2026 to last week, with a believable trend and some
+    weeks missing. Monthly `kpi_goal` for every LC × active metric, a little above the
+    typical actual.
+  - Presenters: emails from a git-ignored `backend/app/seeds/presenters.local.csv` get
+    memberships (e.g. MU LCP + an MC position), so EXPA sign-in works for them.
+  - Done when: `make seed-demo` runs on a fresh DB in under a minute, and dev-login as MU's
+    oGV LCVP shows data.
+
+---
+
+### Step 2: membership (1.5 h)
+
+- [ ] **2.1 Reference data from the backend** (1 h)
+  - Positions, functions, LCs and teams come from the backend in `httpApi.ts`. Remove the
+    mock fallback for every method the Membership page uses (the "KNOWN GAP" comment).
+    Add a small `GET /api/v1/reference` if `membership-options` doesn't cover it.
+  - Done when: no Membership page call reaches the mock in dev mode.
+- [ ] **2.2 Click-through** (0.5 h)
+  - As MU LCP, an MU TL and an MCVP: list, search, add (new email), add (existing email,
+    which transfers), extend term, move to team. Fix what breaks. Each fix is its own small
+    commit.
+
+---
+
+### Step 3: tracking (4 h)
+
+- [ ] **3.1 Tracking API** (1.5 h)
+  - `GET /api/v1/tracking/{membership_id}?week_id=` returns the linked metrics with that
+    week's values. `GET …/history?start=&end=` returns rows of week, metric, value and
+    recorded by.
+  - `PUT /api/v1/tracking/{membership_id}` takes `{week_id, values: {metric_key: number|null}}`.
+    It upserts one row per metric for that week (null clears), with `source = self` or
+    `leader`, all in one transaction, audit-logged with keys only.
+  - Permission: own membership, or the matrix grant plus the rank check (§3.4), reusing
+    `permissions.py`.
+  - Done when: tests cover own, leader-on-lower-rank, refused equal rank, refused other LC,
+    and that a second save updates rather than duplicates.
+- [ ] **3.2 My tracking UI** (1.5 h)
+  - `TrackingPage.tsx`: function switcher, week picker (defaults to last completed week),
+    one number field per metric, Save, then a history table below.
+- [ ] **3.3 Track someone UI** (1 h)
+  - Pick a person (the existing search), then the same form for their membership. Saved as
+    `leader`.
+
+---
+
+### Step 4: EXPA sync (3 h)
+
+- [ ] **4.1 Sync table and client** (1.5 h)
+  - Table `expa_count (lc_id, reporting_week_id, product, stage, applications, people)` and
+    `expa_process_time (lc_id, month, metric, days)`. Aggregates only.
+  - `app/services/expa_analytics.py`: the `performance_v3` call (unwrapping `response`),
+    and the `conversion_v2` call. The token comes from settings and never appears in logs
+    or errors.
+  - Done when: tests run against a stubbed response copied from the real shape (counts
+    only).
+- [ ] **4.2 `make expa-sync`** (0.75 h)
+  - Weeks from `reporting_week` up to last week (`--from`/`--to` to backfill). Upserts.
+    Prints a summary, e.g. "52 weeks, 9 LCs, 0 errors".
+- [ ] **4.3 Exchange read API** (0.75 h)
+  - `GET /api/v1/exchange/summary?start=&end=`, scoped. Also `docs/exchange-data.md`.
+
+---
+
+### Step 5: Data page (4.5 h)
+
+- [ ] **5.1 GvA query** (2 h)
+  - `app/repositories/analytics.py`: actuals per metric for a scope and range, combined by
+    `aggregation`. Goals for the range, prorated. GvA, GAP and Productivity Score. One
+    function serves productivity (`kpi_record`), EXPA (`expa_count`) and SONA-linked
+    values, so the page has one shape.
+  - `POST /api/v1/analytics/gva {lc_id|null, start, end, group_by}`. `lc_id = null` means
+    Australia-wide, MC only.
+  - Done when: tests check the sheet's formulas on a small hand-made example (GvA = A/G,
+    GAP = A − G, score = average GvA where G ≠ 0), and that an LC user can't read another LC.
+- [ ] **5.2 GvA tables** (1.5 h)
+  - `DataPage.tsx`: date range with presets, LC selector for MC, then a table per function
+    (metric, G, A, GvA, GAP) with the Productivity Score row, then the oGV performance
+    table with conversion %. GvA is coloured **and** shown as a number, never colour alone.
+- [ ] **5.3 Chart** (1 h)
+  - One metric's weekly actuals against its goal line, with the metric picked from the
+    table. Theme colours only.
+
+---
+
+### Step 6: SONA (6 h)
+
+- [ ] **6.1 SONA schema** (1 h)
+  - `sona_question`, `sona_submission`, `sona_answer` as in section 9. Unique submission
+    per (membership, month). `sona_question.month` null = core.
+- [ ] **6.2 Seeded questions** (0.5 h)
+  - 3 network, 3 for each of oGV / BnM / BD / FnG, 3 LCP. Number questions linked to
+    `total_revenue` (FnG), `hr_size` (TM or LCP) and `new_contracts` (BD).
+    **Waiting on:** real questions from OD/MCVPs. Placeholders are marked as such.
+- [ ] **6.3 SONA API** (1.5 h)
+  - `GET /api/v1/sona/form?month=` returns the questions for the signed-in person's
+    memberships (network + function, or LCP only) and their draft.
+  - `PUT …/form` saves a draft. `POST …/form/submit` locks it and writes linked numbers as
+    the LC's monthly value (an LC-level `kpi_record` with `source = system`, attributed to
+    the submitting membership, period = the month). Editable until the end of the next
+    month.
+  - `GET /api/v1/sona/compiled?month=&function=` returns all submissions in scope (MC:
+    all LCs).
+  - Done when: tests cover LCP gets only LCP questions, a VP gets network + their
+    function, a linked number shows in the GvA query, and another LC can't read it.
+- [ ] **6.4 SONA form page** (2 h)
+  - A new "SONA" nav item for VPs, LCPs and MC. Month picker. **Left:** that month's GvA
+    for the person's function (5.1) and EXPA numbers for exchange functions. **Right:** the
+    questions (short, paragraph, number), Save draft, Submit (with confirmation).
+- [ ] **6.5 MC compiled view** (1 h)
+  - MC only: month + function picker, one card per LC with each respondent's answers. Read
+    only.
+
+---
+
+### Step 7: Home (1 h)
+
+- [ ] **7.1** `HomePage.tsx`: GvA tiles for this month (5.1) and the existing home chart.
+  Then the exchange snapshot if time is left.
+
+---
+
+### Step 8: EXPA sign-in and Settings (1 h)
+
+- [ ] **8.1** Live EXPA production sign-in for the presenters' accounts (needs the demo
+  host's https callback registered, or localhost if EXPA allows it). Confirm a presenter
+  lands on Home with their seeded memberships.
+- [ ] **8.2** Settings: the MC Functions screen saves through the backend.
+
+---
+
+### Step 9: rehearsal (1.5 h)
+
+- [ ] **9.1** Run the demo script below end to end on a fresh `make bootstrap && make
+  seed-demo && make expa-sync`. Fix only what breaks the script.
+
+**Demo script (draft):**
+1. Sign in as the MU oGV LCVP. Home shows this month's GvA and the oGV chart.
+2. Tracking: enter last week's numbers. Data: the week updates GvA.
+3. Data: the oGV performance table, real EXPA numbers against goal.
+4. SONA: the form with this month's numbers beside the questions. Submit.
+5. Switch to the MU LCP: the whole LC, every function's Productivity Score.
+6. Switch to an MCVP: Australia-wide, the MU vs USYD breakdown, the compiled SONA for oGV.
+7. Membership: add a member as MU LCP. Show that the MC can add to any LC.
+
+---
+
+### Waiting on someone else
+
+| What | From | Blocks |
+|---|---|---|
+| Real SONA questions (network, per function, LCP) | OD / MCVPs | 6.2 (placeholders until then) |
+| Answers to the two questions in `template_metrics.md` | Tech Lead | 1.6 labels only |
+| Invalidating the tokens in the Apps Script | Tech Lead | Nothing, but do it now |
+| Demo host and its https callback on the EXPA app | Tech Lead | 8.1 |
+| 2027 reporting-week calendar | MC (FnG/OD?) | Nothing before 1 Jan 2027 |

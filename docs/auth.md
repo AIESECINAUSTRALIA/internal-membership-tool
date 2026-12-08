@@ -88,6 +88,7 @@ Where the code lives:
 | Returning to the Admin console after sign-in | `frontend/src/auth/returnTo.ts`, `frontend/src/auth/ResumeSignIn.tsx` |
 | Sign-out with error handling | `frontend/src/auth/useSignOut.ts` |
 | Choosing the mock or real API | `frontend/src/api/index.ts` |
+| Local dev sign-in (laptop only) | `backend/app/api/v1/dev_auth.py`, `frontend/src/api/devSession.ts`, `frontend/src/auth/DevPersonaList.tsx` |
 | Frontend route guards | `frontend/src/auth/guards.tsx`, `frontend/src/admin/guards.tsx` |
 | No caching of API responses | `backend/app/main.py` (`no_shared_caching`) |
 | Local API proxy | `frontend/vite.config.ts` |
@@ -292,7 +293,8 @@ The callback URL is built as:
 **Register the exact HTTPS callback URL with EXPA.** EXPA only accepts
 `https://` redirect URIs, so `http://localhost:8000/api/v1/auth/callback`
 can't be registered. **Live EXPA sign-in is tested on `members-dev`, not on a
-laptop.** Local development uses mock sign-in. The local HTTP defaults are
+laptop.** Local development uses mock sign-in, or the local dev sign-in below to
+use the real backend. The local HTTP defaults are
 only for the mocked tests. The OAuth client ID ("Application UID") and
 secret come from the developer applications registered in DEV-77, and live
 in the shared Bitwarden collection.
@@ -343,6 +345,7 @@ redirect or deployed proxy routing have been configured correctly.
 |---|---|---|
 | `mock` | The development "Sign in" button and the `?as=` personas (`docs/frontend.md`). No EXPA, no backend. **Default for the dev server and tests.** | nothing |
 | `expa` | "Sign in with EXPA", checked by `GET /api/v1/me` using the backend's session cookie. **Always used in production builds** (`npm run build`). | A configured EXPA application and the backend running |
+| `dev` | The real backend, signed in as a seeded person picked from a list. See "Local dev sign-in" below. **Laptop only.** | The backend running with `DEV_LOGIN_ENABLED=true` |
 
 When `VITE_AUTH_MODE` is unset, `frontend/src/api/authMode.ts` picks by build type.
 Production builds always use `expa`, even if `VITE_AUTH_MODE=mock` is set
@@ -359,6 +362,45 @@ can't load for a real user, the page shows an error message rather than spinning
 The mock lives only in the browser and cannot issue a valid backend session.
 The backend accepts only its own server-side session cookie, so mock mode can
 never grant real access (spec §2A.3).
+
+### Local dev sign-in
+
+**What it's for.** Mock mode never touches the backend, and EXPA sign-in gives
+you one account (and can't come back to localhost, see above). To try a feature
+against the real backend as an LCVP, then an LCP, then an MCVP, sign in as
+seeded people instead.
+
+**Turning it on.** In your local `.env`:
+
+```
+DEV_LOGIN_ENABLED=true
+VITE_AUTH_MODE=dev
+```
+
+Then `make down && make up`, open http://localhost:5173/sign-in, and pick a
+person. Sign out to pick someone else. The list shows everyone who could sign in
+through EXPA: active, not anonymised, with an active membership.
+
+**How it works.** `POST /api/v1/auth/dev-login {email}` checks the same rules as
+the EXPA callback (it skips only the email-domain check), then creates an
+ordinary session: same `__session` cookie, same lifetime, an `auth.dev_login`
+audit entry. `GET /api/v1/auth/dev-personas` lists who you can pick. A person
+with no `expa_id` gets a placeholder `dev-<person id>`, because every request
+finds its person by `expa_id`. A real EXPA sign-in then no longer matches that
+person by email; *Unlink EXPA* in the Admin console clears it.
+
+**Why it can't reach a deployed site.**
+
+1. Off by default. With it off, both endpoints answer 404.
+2. The backend **refuses to start** with `DEV_LOGIN_ENABLED=true` unless
+   `APP_BASE_URL` and `FRONTEND_ORIGIN` are both localhost (`localhost`,
+   `127.0.0.1` or `::1`, checked on the parsed host name, so
+   `localhost.evil.com` doesn't count). Deployments always have https
+   addresses, so they can't run it (`check_dev_login_is_local` in
+   `backend/app/config.py`).
+3. Production frontend builds always use `expa`, whatever `VITE_AUTH_MODE` says.
+
+Only ever use it with seeded people. Dev never holds real member data.
 
 ## Frontend sign-in and session handling
 
