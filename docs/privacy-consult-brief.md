@@ -10,7 +10,7 @@
 > **Deadline:** as soon as possible, and no later than the v1 cutover (DEV-90, mid-January
 > 2027). **Changed 2026-11-30:** the Tech Lead decided the December showcase may hold real
 > member data on prod, before this consult has happened, and accepted that risk (see
-> DEV-86 in `tickets_sprint_6.md`). Until the adviser answers, the showcase loads no
+> DEV-86 in Jira). Until the adviser answers, the showcase loads no
 > custom-field values (Q9, sensitive information). Q11 (privacy policy and collection
 > notice) is the most urgent question to settle.
 >
@@ -97,7 +97,7 @@ There's **no feature that exports personal data** (`CLAUDE.md`).
 | Firebase Hosting (Google's **global** network) | Web traffic passes through it, encrypted (TLS). Responses with data are marked not to be cached. | Not stored |
 | EXPA (AIESEC International) | The person's EXPA account. **Not ours.** | AIESEC International's policy |
 
-Sources: `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md` (§ backups, logging,
+Sources: `docs/design/gcp-deployment.md` (§ backups, logging,
 privacy).
 
 ### 2.5 Who can see it

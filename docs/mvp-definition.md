@@ -16,7 +16,7 @@ Places marked **DECIDE** still need an answer before that part is built.
 
 | # | Question | Answer (2026-12-07) |
 |---|---|---|
-| D1 | KPI list per function, and its period | **Tech Lead fills in `docs/template_metrics.md`.** Until then the placeholder catalog stays. |
+| D1 | KPI list per function, and its period | **Tech Lead fills in the metrics template** (`.claude/template_metrics.md`, kept locally; task 1.6 turns it into `backend/app/seeds/seed_metrics.py`, the shared source). Until then the placeholder catalog stays. |
 | D2 | What "existing data" is | **An existing sheet**, exported to the CSV format in part 2. |
 | D3 | Real or demo member data | **Demo data first.** Real data only if time is left, and only on the demo host, never in the repo or on a laptop's dev DB. The DEV-86 gate assumed Cloud SQL, so restate it for the chosen host before loading real people. EXPA exchange numbers are aggregates and are real from day one. |
 | D4 | EXPA environment | **Production.** Client id and secret (sign-in) and a dev token (reading data) both go in `.env`. See part 3, "Credentials". |
@@ -87,7 +87,7 @@ written straight into the script.
 
 Decided by the Tech Lead on 2026-12-08: items 1–6 as written. For the metric list, shared
 metrics are stored once, Event NPS is left out of the demo, the labels are fixed and Home
-defaults are set (`docs/template_metrics.md`).
+defaults are set (the metrics template, see D1).
 
 1. **Goals and GvA are in the demo.** Without them it looks weaker than the sheet. Add a
    `kpi_goal` table (LC × metric × month → value). Goals come from the seed (demo) or the
@@ -214,7 +214,7 @@ any column it doesn't know, so these can't slip in by accident.
 |---|---|---|---|
 | `aiesec_email` | yes | `jane.doe@aiesec.net` | Must be in `members.csv` or already in the DB |
 | `function` | yes | `ogv` | Picks which of the person's memberships it counts for |
-| `metric` | yes | `info_sessions_run` | Metric key from `docs/template_metrics.md` |
+| `metric` | yes | `info_sessions_run` | Metric key from the catalog (`seed_metrics.py`, task 1.6) |
 | `period_start` | yes | `2026-11-01` | |
 | `period_end` | yes | `2026-11-30` | Within the membership's dates |
 | `value` | yes | `3` | A number. Blank cells in the sheet are skipped, not imported as 0 |
@@ -222,7 +222,7 @@ any column it doesn't know, so these can't slip in by accident.
 **Converting a wide sheet.** If the sheet has one column per metric (e.g. `Name | Week |
 Info sessions | Calls`), that's fine: send one tab as-is and the conversion to the long
 `kpis.csv` above is a small script step. Write the mapping (sheet column → metric key)
-in `docs/template_metrics.md` under "Questions".
+in the metrics template (D1) under "Questions".
 
 ---
 
@@ -397,7 +397,7 @@ self-reporting for all functions in the demo), team grid.
 tables and a chart, plus an Australia-wide view for MC.
 
 **Already built:** `DataPage.tsx` layout (scope toggle, LC selector, date pickers, empty
-table and chart), `sum_by_function` rollup.
+table and chart), `rollup_by_function` rollup.
 
 **Demo behaviour** (modelled on the sheet's Productivity and Performance dashboards):
 - Custom date range (already in the UI) applies to everything. Presets: this month, this
@@ -594,8 +594,7 @@ Without this, the real backend can only be reached through EXPA sign-in, which m
 work on localhost and gives you one account. You need to switch between MU LCP, an oGV
 TL and an MCVP to test anything.
 
-**Done 2026-12-09.** How to use it: `docs/auth.md`, "Local dev sign-in". Plan:
-`docs/superpowers/plans/2026-12-09-demo-dev-login.md`.
+**Done 2026-12-09.** How to use it: `docs/auth.md`, "Local dev sign-in".
 
 - [x] **L.1 Backend dev login** (0.5 h)
   - `POST /api/v1/auth/dev-login {email}` creates a normal server-side session for an
@@ -625,8 +624,8 @@ TL and an MCVP to test anything.
 
 ### Step 1: foundation (6 h)
 
-- [x] **1.1 Seed alignment** (1 h). **Done 2026-12-09** (now part of migration `0001_initial_schema` after the squash; plan
-  `docs/superpowers/plans/2026-12-09-seed-alignment.md`).
+- [x] **1.1 Seed alignment** (1 h). **Done 2026-12-09** (now part of migration `0001_initial_schema` after the
+  squash; details in `docs/data-model.md`, "Seed data").
   - The seven spec §2 positions with level and rank. **17 functions** (Tech Lead,
     2026-12-09): spec §2's fifteen with **MX replacing TM**, plus **MKT** and **EwA**,
     names some LCs use. Spec §2 updated to match.
@@ -635,7 +634,11 @@ TL and an MCVP to test anything.
   - **For 1.6:** BnM, Events, PM, MaC, DM and MKT are naming variants of marketing work.
     Link each marketing metric to every variant that uses it. Grouping variants together
     on the Data page (a "marketing family") is post-demo.
-- [ ] **1.2 Metric schema** (1 h)
+- [x] **1.2 Metric schema** (1 h). **Done 2026-12-09** (migration `0002`; details in
+  `docs/data-model.md`, "`function_metric`" and "`attribute.aggregation`"). `sum_by_function` was renamed
+  `rollup_by_function`. **Open for 6.3:** a membership with no function (LCP) can only
+  record KPIs shared by every function. **Post-demo:** an Admin console option to pick
+  a metric's aggregation and its functions.
   - Migration: `function_metric (function_id, attribute_id)` with a unique pair, and
     `attribute.aggregation` (`sum` / `average` / `latest`, default `sum`, CHECK constraint).
   - Repository: `metrics_for_function(function_id)`. `check_kpi_for_function` (home chart
@@ -659,7 +662,7 @@ TL and an MCVP to test anything.
   - Nullable, unique. `short_code` is the sheet's names (USYD, UNSW, UTS, MQ, MU, MON,
     RMIT, UWA, MUR), used in tables and the CSV format.
 - [ ] **1.6 Real metric catalog** (0.75 h)
-  - `backend/app/seeds/seed_metrics.py`: the metrics from `docs/template_metrics.md` as
+  - `backend/app/seeds/seed_metrics.py`: the metrics from the metrics template (D1) as
     Python data, each linked to its functions, plus Home defaults. Deactivate the
     placeholder KPIs from `seed_attributes.py`. Event NPS: seeded, `average`, inactive.
   - LC-level performance metrics for SONA (section 9), seeded inactive in Tracking because
@@ -824,7 +827,7 @@ TL and an MCVP to test anything.
 | What | From | Blocks |
 |---|---|---|
 | Real SONA questions (network, per function, LCP) | OD / MCVPs | 6.2 (placeholders until then) |
-| Answers to the two questions in `template_metrics.md` | Tech Lead | 1.6 labels only |
+| Answers to the questions in the metrics template (D1) | Tech Lead | 1.6 labels only |
 | Invalidating the tokens in the Apps Script | Tech Lead | Nothing, but do it now |
 | Demo host and its https callback on the EXPA app | Tech Lead | 8.1 |
 | 2027 reporting-week calendar | MC (FnG/OD?) | Nothing before 1 Jan 2027 |

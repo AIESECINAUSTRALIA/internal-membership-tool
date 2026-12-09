@@ -4,7 +4,7 @@
 **Date:** 2026-11-16
 **Resolves:** spec §12 #21 ("admin lockout recovery: approach still to be chosen").
 **Becomes:** admin guide 9 (spec §10A), once the admin guide folder lands (DEV-67).
-**Builds on:** `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md` §5.3 (Cloud SQL) and §10 (IAM and
+**Builds on:** `docs/design/gcp-deployment.md` §5.3 (Cloud SQL) and §10 (IAM and
 access), which DEV-78 sets up.
 
 Written for a reader with no prior context. Anything marked **[verify]** is a behaviour or
@@ -448,7 +448,7 @@ Prevention lowers how often this happens. It doesn't replace the procedure.
 | `docs/admin-guide/09-recovering-admin-access.md` | **New**, once DEV-67 lands. The plain-language version of §4–§6, written to the README's rules for emergency guides: each command in its own box, placeholders in `CAPITALS`, who can run it and where, how to check it worked |
 | `docs/admin-guide/README.md` | Guide 9 status → Written |
 | `docs/membership-tool-requirements-spec.md` | §12 #21 → resolved, pointing to guide 9 and this design |
-| `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md` | §10: note that re-adding people to Workspace groups needs a Workspace admin, and that `hello@` should be a super admin. §5.3: people log in to Postgres as `mt_app_<env>` through the Auth Proxy until IAM DB auth exists |
+| `docs/design/gcp-deployment.md` | §10: note that re-adding people to Workspace groups needs a Workspace admin, and that `hello@` should be a super admin. §5.3: people log in to Postgres as `mt_app_<env>` through the Auth Proxy until IAM DB auth exists |
 | `backend/tests/test_lockout_recovery_sql.py` | **New**, the test in §8, in the same PR as guide 9 |
 | `.github/workflows/backend.yml`, `docker-compose.yml` | The path filter and local mount fixes in §8, also in the guide 9 PR |
 

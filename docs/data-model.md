@@ -451,7 +451,7 @@ The rules live in `app/repositories/attribute.py` (`create_attribute`,
 
 **Retiring (`active = false`)** is the only "delete" — there is no delete endpoint.
 A retired attribute keeps every value already recorded against it, and those values
-still count in rollups (`sum_by_function` doesn't look at `active`). It just takes no
+still count in rollups (`rollup_by_function` doesn't look at `active`). It just takes no
 new values: `validate_and_coerce` (shared by `set_attribute_value` and `record_kpi`)
 rejects writes to it. Reactivating undoes this. To change a locked `data_type`, retire
 the attribute and add a new one with a new `key`.
@@ -518,8 +518,9 @@ enforced by `app/repositories/kpi.py::record_kpi` being the only write path, not
 constraint — a hard uniqueness constraint on `(attribute_id, membership_id,
 period_start, period_end)` would incorrectly block a function logging more than one
 event-based record in the same window. **Never store a pre-summed total**: every
-LC/function/team/date-range rollup is a `SUM(value_number)` computed at query time
-(`app/repositories/kpi.py::sum_by_function`), never a maintained aggregate.
+LC/function/team/date-range rollup is computed at query time
+(`app/repositories/kpi.py::rollup_by_function`, `monthly_totals`), never a maintained
+aggregate. How records combine depends on the KPI's `aggregation` (below).
 
 - `attribute_id` must reference an `attribute` row with `applies_to = 'kpi'`. A plain
   FK can't express that condition (it can only say "some row in `attribute` exists"),
@@ -533,11 +534,48 @@ LC/function/team/date-range rollup is a `SUM(value_number)` computed at query ti
   `kpi_record` rows — this matches the append-only history convention `membership` /
   `team_member` already use, and means a team's historical KPI rollup reflects who was
   actually on it at the time, not who's on it now.
-- Rollup queries (`sum_by_function`) use **overlap** semantics against the requested
+- Rollup queries (`rollup_by_function`) use **overlap** semantics against the requested
   date range (`period_start <= :range_end AND period_end >= :range_start`), not
   "fully contained in the range" — a dashboard's arbitrary custom range (spec §6)
   won't usually line up exactly with recorded periods, and excluding a record just
   because it straddles the range boundary would silently under-report.
+
+### `attribute.aggregation`: how a KPI's values combine
+
+Added in migration `0002` (MVP task 1.2). When several records become one number
+(several weeks, several members), the KPI says how:
+
+| Value | Rollup | Use it for | Example |
+|---|---|---|---|
+| `SUM` (default) | adds them up | counts | `initial_contact`, meetings |
+| `AVERAGE` | their mean | scores, durations | Event NPS, process time |
+| `LATEST` | the value with the latest `period_end` (ties: latest `recorded_at`, then highest `id`) | balances, sizes | cash at bank, HR size |
+
+Both rollups call `app/repositories/kpi.py::aggregate_values`. This fixes the old
+national sheet's year-to-date column, which summed NPS and cash at bank. Existing KPIs
+became `SUM`, which is what every rollup did before. The stored records never change:
+switching a KPI's aggregation only changes how they're combined when shown. It isn't
+editable in the Admin console yet (post-demo); the metric seed (task 1.6) sets it.
+
+### `function_metric`: which functions use a KPI
+
+Added in migration `0002` (MVP task 1.2). One row per (function, KPI) pair; primary
+key `(function_id, attribute_id)`; no cascades. It lets one KPI belong to several
+functions: `initial_contact` to every exchange function, and `accounts_engaged` to
+every marketing naming variant (BnM, MaC, DM, MKT; see spec §2).
+
+**The rule for "can function F use KPI M"**, in
+`app/repositories/kpi.py::metric_available_to` and nowhere else:
+
+1. M has rows in `function_metric` → only the linked functions.
+2. M has none → the older single `attribute.function_id`: NULL means every function.
+   Kept so KPIs created before this table keep working.
+3. A membership with **no function** (a president) → only KPIs with no links and
+   `function_id` NULL. (Open for SONA, task 6.3: LC-level numbers recorded by an LCP.)
+
+It's used by `record_kpi` (a member can only record KPIs their function uses), the
+homepage chart's KPI list and default, and `metrics_for_function`. The write path is
+`set_metric_functions`. It isn't editable in the Admin console yet (post-demo).
 
 **Indexes (spec §10):** `kpi_record(attribute_id, membership_id, period_start)` for a
 date-range rollup of one KPI scoped to a member, and `membership(lc_id, function_id,
@@ -565,8 +603,8 @@ reference each other, which needs `use_alter` in SQLAlchemy and a three-step see
 order. A lookup table keeps every FK one-way, and can grow (e.g. a different default
 per position level) without touching `function`.
 
-**What the FK can't check.** The attribute must be an active KPI that is this
-function's own or shared (`function_id` NULL).
+**What the FK can't check.** The attribute must be an active KPI the function can
+use (the `function_metric` rule above).
 `app/repositories/kpi.py::set_home_chart_default` checks that and is the only write
 path. If a KPI is deactivated or moved to another function *after* being set as a
 default, the row is left alone, and `resolve_home_chart_kpi` treats it as "no default"
@@ -679,7 +717,7 @@ rules with the main app's Add member through `membership_conflict` and
 `end_memberships_in_other_lcs` in `membership.py`, so the two can't drift apart.
 `backend/app/repositories/kpi.py`
 is the write path and rollup query for `kpi_record` (`record_kpi`,
-`sum_by_function`). As more tickets add read patterns (e.g. "all memberships
+`rollup_by_function`). As more tickets add read patterns (e.g. "all memberships
 for an LC", "who leads this team"), add functions to the relevant file
 rather than writing ad-hoc queries in API route handlers — keeps query logic
 in one place and testable independent of FastAPI.

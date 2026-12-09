@@ -31,7 +31,7 @@ Two things decide what's on it:
 2. **Which KPI — the function's default, unless the viewer picks another.**
    Each function has at most one default KPI, stored in `home_chart_default` (data,
    not code: changing it is an admin edit, not a deploy). The viewer may pick any
-   active KPI that is their function's own or shared by all functions. Picking only
+   active KPI their function can use (`docs/data-model.md`, "`function_metric`"). Picking only
    changes *which* KPI is plotted; it can't widen *whose* data is shown.
 
 ## Rules the endpoint follows

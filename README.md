@@ -70,6 +70,6 @@ the database (`docker compose down -v && make bootstrap`).
 ## More
 
 - Running without Docker, secrets → **[docs/local-development.md](docs/local-development.md)**
-- Deployment (GCP, dev and prod environments, EXPA sign-in) → `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`
+- Deployment (GCP, dev and prod environments, EXPA sign-in) → `docs/design/gcp-deployment.md`
 - Third-party accounts and who owns them → `docs/external-services.md`
 - Product requirements → `docs/membership-tool-requirements-spec.md`

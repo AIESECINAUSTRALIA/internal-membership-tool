@@ -246,7 +246,7 @@ access granted by role via the MC.
 ### Deployed environments
 
 Deployment is on Google Cloud (design:
-`docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`).
+`docs/design/gcp-deployment.md`).
 
 Real secrets are **never** stored in a file in a deployed environment:
 

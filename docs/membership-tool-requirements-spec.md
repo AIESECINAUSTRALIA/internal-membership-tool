@@ -1186,7 +1186,7 @@ mean, and the deletion-request SLA — before launch.
   The backend runs the OAuth exchange and issues its own server-side session;
   the frontend uses the session cookie with same-origin API requests. Manual
   sign-in on the dev environment against EXPA staging is still to be verified.
-  Design: §5.4 of `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+  Design: §5.4 of `docs/design/gcp-deployment.md`.
 
 `TODO:` Confirm the exact set of official email domains, and whether any legitimate
 users (e.g. new members mid-onboarding) won't yet have an `@aiesec.net` address, or
@@ -1213,7 +1213,7 @@ this product:
 - **Hosting**: **Google Cloud** for all deployment and hosting (decided 2026-11-09):
   Cloud Run for the API and Firebase Hosting for the frontend, in Sydney. Two
   environments, dev and prod. No self-hosted servers. Design:
-  `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+  `docs/design/gcp-deployment.md`.
 - **File/image storage**: object storage, never bytes in DB rows. (Applies if member
   photos / document uploads are added.)
 - **Access to infra**: ≥2 GitHub org owners, ≥2 people with each critical account;

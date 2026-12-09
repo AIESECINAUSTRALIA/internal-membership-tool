@@ -494,7 +494,7 @@ frontend build can be served on dev and prod, with the hosting layer
 forwarding requests to the appropriate backend.
 
 See `docs/local-development.md` for running the local stack, and
-`docs/superpowers/specs/2026-11-09-gcp-deployment-design.md` for the deployment
+`docs/design/gcp-deployment.md` for the deployment
 design.
 
 ## Checking it works

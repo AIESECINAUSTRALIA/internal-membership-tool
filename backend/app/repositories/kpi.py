@@ -6,20 +6,29 @@ enforces the one thing a plain FK can't (`attribute_id` must point at an
 the denormalised `team_id` once at write time. Route new call sites through
 it rather than constructing rows directly.
 
+Which functions can use a KPI (`function_metric`, MVP task 1.2) is decided here,
+by `metric_available_to`, and nowhere else.
+
 The homepage chart (spec §2A.4, docs/home-chart.md) also lives here: its
 per-function default KPI (`home_chart_default`) and its monthly rollup.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import Date, cast, func, or_, select
+from sqlalchemy import ColumnElement, Date, Numeric, and_, cast, delete, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.permissions import HomeChartScope
-from app.models.attribute import Attribute, AttributeAppliesTo, AttributeDataType
-from app.models.kpi import HomeChartDefault, KpiRecord, KpiSource
+from app.models.attribute import (
+    Attribute,
+    AttributeAppliesTo,
+    AttributeDataType,
+    MetricAggregation,
+)
+from app.models.kpi import FunctionMetric, HomeChartDefault, KpiRecord, KpiSource
 from app.models.membership import Membership, TeamMember
 from app.models.org import Function
 from app.repositories.attribute import AttributeValidationError, validate_and_coerce
@@ -85,6 +94,15 @@ def record_kpi(
     # needed here, only the type check and min/max rules (raises on failure).
     validate_and_coerce(attribute, value_number)
 
+    # The metric must be one the membership's function tracks (function_metric).
+    membership = session.get(Membership, membership_id)
+    if membership is None:
+        raise AttributeValidationError(f"Membership {membership_id} not found")
+    if not is_metric_available(session, attribute, membership.function_id):
+        raise AttributeValidationError(
+            f"{attribute.key} isn't tracked for this membership's function"
+        )
+
     record = KpiRecord(
         attribute_id=attribute.id,
         membership_id=membership_id,
@@ -102,7 +120,40 @@ def record_kpi(
     return record
 
 
-def sum_by_function(
+def aggregate_values(aggregation: MetricAggregation) -> ColumnElement[Any]:
+    """The SQL aggregate that combines `kpi_record.value_number` the way the KPI
+    says (`attribute.aggregation`, see `MetricAggregation`):
+
+    - SUM: add them up.
+    - AVERAGE: their mean.
+    - LATEST: the value of the record with the latest `period_end`; ties go to the
+      latest `recorded_at`, then the highest `id`, so the answer never depends on
+      row order. Postgres has no "last value" aggregate, so this collects the
+      values newest-first into an array and takes the first (`[1]`: arrays in SQL
+      start at 1).
+    """
+    if aggregation == MetricAggregation.AVERAGE:
+        return func.avg(KpiRecord.value_number)
+    if aggregation == MetricAggregation.LATEST:
+        newest_first = func.array_agg(
+            aggregate_order_by(
+                KpiRecord.value_number,
+                KpiRecord.period_end.desc(),
+                KpiRecord.recorded_at.desc(),
+                KpiRecord.id.desc(),
+            ),
+            type_=ARRAY(Numeric),
+        )
+        return newest_first[1]
+    return func.sum(KpiRecord.value_number)
+
+
+def _aggregation_of(session: Session, attribute_id: int) -> MetricAggregation:
+    attribute = session.get(Attribute, attribute_id)
+    return attribute.aggregation if attribute is not None else MetricAggregation.SUM
+
+
+def rollup_by_function(
     session: Session,
     *,
     lc_id: int,
@@ -110,21 +161,23 @@ def sum_by_function(
     period_start: date,
     period_end: date,
 ) -> Sequence[Any]:
-    """`SUM(value_number)` for one KPI within one LC, grouped by function,
+    """One KPI within one LC, grouped by function and combined by the KPI's
+    aggregation (`aggregate_values`: sum, average or latest),
     over every `kpi_record` whose period **overlaps** `[period_start,
     period_end]` — not only records fully contained in it, since a
     dashboard's custom range (spec §6) won't usually line up exactly with
     recorded periods.
 
-    Returns `(function_key, function_label, total)` rows; a function with no
+    Returns `(function_key, function_label, value)` rows; a function with no
     matching records is simply absent, not returned with a zero total.
 
     Records from memberships with no function (`function_id` is NULL, e.g.
     LCP) are grouped into a single `(None, None, total)` row rather than
-    dropped, so the per-function totals always add up to the LC total.
+    dropped, so for a `sum` KPI the per-function totals add up to the LC total.
     """
+    combined = aggregate_values(_aggregation_of(session, attribute_id))
     stmt = (
-        select(Function.key, Function.label, func.sum(KpiRecord.value_number))
+        select(Function.key, Function.label, combined)
         .join(Membership, Membership.id == KpiRecord.membership_id)
         # Outer join: an inner join would silently drop records from
         # memberships whose function_id is NULL.
@@ -141,20 +194,92 @@ def sum_by_function(
 
 
 # ---------------------------------------------------------------------------
+# Which functions can use a KPI (function_metric, MVP task 1.2)
+# ---------------------------------------------------------------------------
+
+
+def metric_available_to(function_id: int | None) -> ColumnElement[bool]:
+    """SQL condition on `Attribute`: can a membership in `function_id` use it?
+
+    The one place this rule lives (see `FunctionMetric` for the reasons):
+
+    1. The KPI has `function_metric` rows -> only if one is for `function_id`.
+    2. It has none -> the older `attribute.function_id`: NULL (every function)
+       or equal to `function_id`.
+    3. `function_id` None (no function, e.g. a president) -> only KPIs with no
+       links and `attribute.function_id` NULL.
+    """
+    has_links = exists().where(FunctionMetric.attribute_id == Attribute.id)
+
+    if function_id is None:
+        return and_(~has_links, Attribute.function_id.is_(None))
+
+    linked_here = exists().where(
+        FunctionMetric.attribute_id == Attribute.id,
+        FunctionMetric.function_id == function_id,
+    )
+    legacy = or_(Attribute.function_id.is_(None), Attribute.function_id == function_id)
+    return or_(linked_here, and_(~has_links, legacy))
+
+
+def is_metric_available(session: Session, attribute: Attribute, function_id: int | None) -> bool:
+    """`metric_available_to` for one attribute."""
+    found = session.execute(
+        select(Attribute.id).where(Attribute.id == attribute.id, metric_available_to(function_id))
+    ).first()
+    return found is not None
+
+
+def metrics_for_function(session: Session, function_id: int | None) -> Sequence[Attribute]:
+    """Every active KPI a membership in `function_id` can use, ordered by label."""
+    stmt = (
+        select(Attribute)
+        .where(
+            Attribute.applies_to == AttributeAppliesTo.KPI,
+            Attribute.active.is_(True),
+            metric_available_to(function_id),
+        )
+        .order_by(Attribute.label)
+    )
+    return session.execute(stmt).scalars().all()
+
+
+def set_metric_functions(
+    session: Session, attribute: Attribute, function_ids: Collection[int]
+) -> None:
+    """Make `attribute` used by exactly these functions, replacing any links it
+    had. An empty collection removes every link, so the older
+    `attribute.function_id` rule applies again. The write path for
+    `function_metric`; the metric seed (task 1.6) uses it."""
+    if attribute.applies_to != AttributeAppliesTo.KPI:
+        raise AttributeValidationError(f"{attribute.key} is not a KPI attribute")
+
+    wanted = set(function_ids)
+    known = set(session.execute(select(Function.id).where(Function.id.in_(wanted))).scalars())
+    missing = wanted - known
+    if missing:
+        raise AttributeValidationError(f"Function(s) not found: {sorted(missing)}")
+
+    session.execute(delete(FunctionMetric).where(FunctionMetric.attribute_id == attribute.id))
+    for function_id in sorted(wanted):
+        session.add(FunctionMetric(function_id=function_id, attribute_id=attribute.id))
+    session.flush()
+
+
+# ---------------------------------------------------------------------------
 # Homepage chart (spec §2A.4, docs/home-chart.md)
 # ---------------------------------------------------------------------------
 
 
-def check_kpi_for_function(attribute: Attribute, function_id: int | None) -> None:
+def check_kpi_for_function(session: Session, attribute: Attribute, function_id: int | None) -> None:
     """The one rule both setting a function's default and picking a KPI on the
-    chart share: an active KPI attribute that is this function's own or
-    shared by every function (`attribute.function_id` NULL). Raises
-    `AttributeValidationError` otherwise."""
+    chart share: an active KPI attribute the function can use
+    (`metric_available_to`). Raises `AttributeValidationError` otherwise."""
     if attribute.applies_to != AttributeAppliesTo.KPI:
         raise AttributeValidationError(f"{attribute.key} is not a KPI attribute")
     if not attribute.active:
         raise AttributeValidationError(f"{attribute.key} is inactive")
-    if attribute.function_id not in (None, function_id):
+    if not is_metric_available(session, attribute, function_id):
         raise AttributeValidationError(f"{attribute.key} belongs to a different function")
 
 
@@ -168,7 +293,7 @@ def set_home_chart_default(
         if existing is not None:
             session.delete(existing)
     else:
-        check_kpi_for_function(attribute, function_id)
+        check_kpi_for_function(session, attribute, function_id)
         if existing is None:
             session.add(HomeChartDefault(function_id=function_id, attribute_id=attribute.id))
         else:
@@ -178,17 +303,8 @@ def set_home_chart_default(
 
 def list_home_chart_kpis(session: Session, *, function_id: int | None) -> Sequence[Attribute]:
     """Every KPI a viewer in this function may pick on the homepage chart:
-    active, and the function's own or shared. Ordered by label for a dropdown."""
-    stmt = (
-        select(Attribute)
-        .where(
-            Attribute.applies_to == AttributeAppliesTo.KPI,
-            Attribute.active.is_(True),
-            or_(Attribute.function_id.is_(None), Attribute.function_id == function_id),
-        )
-        .order_by(Attribute.label)
-    )
-    return session.execute(stmt).scalars().all()
+    active, and one the function can use. Ordered by label for a dropdown."""
+    return metrics_for_function(session, function_id)
 
 
 def resolve_home_chart_kpi(
@@ -211,7 +327,7 @@ def resolve_home_chart_kpi(
         if attribute is None:
             return None
         try:
-            check_kpi_for_function(attribute, function_id)
+            check_kpi_for_function(session, attribute, function_id)
         except AttributeValidationError:
             return None
         return attribute
@@ -226,7 +342,7 @@ def resolve_home_chart_kpi(
     if picked is None:
         raise AttributeValidationError(refused)
     try:
-        check_kpi_for_function(picked, function_id)
+        check_kpi_for_function(session, picked, function_id)
     except AttributeValidationError as exc:
         raise AttributeValidationError(refused) from exc
     return picked
@@ -253,7 +369,8 @@ def monthly_totals(
     function_id: int | None = None,
     team_id: int | None = None,
 ) -> dict[date, float]:
-    """`SUM(value_number)` of one KPI per calendar month, for records whose
+    """One KPI per calendar month, combined by its aggregation (sum, average or
+    latest, see `aggregate_values`), for records whose
     `period_start` falls in `[start, end]`. Keyed by the month's first day;
     a month with no records is absent (the caller fills in zeros).
 
@@ -270,7 +387,7 @@ def monthly_totals(
     """
     month = cast(func.date_trunc("month", KpiRecord.period_start), Date)
     stmt = (
-        select(month, func.sum(KpiRecord.value_number))
+        select(month, aggregate_values(_aggregation_of(session, attribute_id)))
         .where(
             KpiRecord.attribute_id == attribute_id,
             KpiRecord.period_start >= start,

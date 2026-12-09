@@ -1,19 +1,29 @@
 # Design: deploying the Membership Tool on Google Cloud, with EXPA sign-in
 
-**Status:** approved by the Tech Lead, 2026-11-09. Not built yet. Tickets:
-`tickets_sprint_6.md` (N1–N15).
-**Date:** 2026-11-09
-**Replaces:** Supabase (auth + interim DB) and Vercel (temporary frontend hosting).
+**Decided:** by the Tech Lead, 2026-11-09. **Replaces:** Supabase (auth and interim
+database) and Vercel (temporary frontend hosting).
+
+**Status (2026-12-09):** EXPA sign-in is built (DEV-82, DEV-83) and the GCP foundation
+scripts are in `infra/`. Deploying the **demo** is parked: the Tech Lead is finishing the
+app first and will pick the demo's hosting later (`docs/mvp-definition.md`). This document
+is still the agreed long-term design.
 
 Written for a reader with no prior context. Anything marked **[verify]** is a price, limit or
 behaviour taken from research or a guess. Check it before relying on it.
 
 > **Changed 2026-11-30 (Tech Lead): showcase data.** Wherever this document says the
-> showcase runs on demo data (§1, §2, §6, §12, §16, §20), the decision is now: the showcase aims
+> showcase runs on demo data (§1, §2, §6, §12), the decision is now: the showcase aims
 > for real data. At minimum that's real EXPA exchange numbers (aggregate counts, DEV-91).
 > Real member data may go onto **prod** once the gate in DEV-86 is met, with demo member
 > data as the fallback. **Dev still never holds real member data.** The cookie rule (one
 > `__session` cookie) and `Cache-Control: private, no-store` below are built (DEV-83).
+
+> **About this copy.** Section numbers match the original design spec, so references
+> like "§5.3" elsewhere in the docs still point to the right place. Sections that were
+> one-off build instructions are left out: §4 (a 2026-11-09 snapshot of the repo), §16
+> (order of migrating off Supabase and Vercel), §17 (files to change), §18 (details left
+> to the builder) and §20 (the timeline to the December showcase). The working spec with
+> those sections is kept locally by the Tech Lead.
 
 ---
 
@@ -80,38 +90,6 @@ From `CLAUDE.md` and the conversation:
 - Everything is owned by AIESEC Australia: the GCP organization and billing account,
   GitHub, the EXPA developer account, Cloudflare, Squarespace.
 - Don't commit or push without the Tech Lead's say-so.
-
-## 4. What exists today (verified in the repo, 2026-11-09)
-
-- **Supabase Auth is built and in use**, not just installed:
-  - `backend/app/core/auth.py` verifies Supabase JWTs (ES256, JWKS, `session_id` claim).
-  - `backend/app/config.py` has `supabase_url`.
-  - The frontend uses `frontend/src/auth/supabaseClient.ts`, `api/supabaseSession.ts`,
-    `AuthProvider.tsx` and `authMode.ts` (mode `supabase`).
-  - Tests: `frontend/src/test/supabaseSession.test.tsx`, `authMode.test.ts`, and
-    `backend/tests/auth/*`.
-  - Docs: `docs/auth.md`.
-- **Already provider-neutral and staying:**
-  - `ALLOWED_EMAIL_DOMAINS` and the exact-domain check.
-  - Matching to `person.aiesec_email`.
-  - `resolve_permissions` and `GET /api/v1/me`.
-  - The sign-in `audit_log` entry.
-  - `CurrentUser` / `CurrentPerson` / `CurrentActor` in `api/deps.py`.
-  - The "no backend sign-in stub" rule.
-- `docs/supabase-schema-changes.md` says the Supabase database is "only used for sign-in". So
-  far there is **no member data in Supabase to move** **[verify with a row count before
-  deleting the project]**.
-- Vercel is listed in `docs/external-services.md` as temporary frontend hosting.
-- `backend/Dockerfile` and `frontend/Dockerfile` are **dev-only** (`--reload`, Vite dev server).
-- CI (`.github/workflows/backend.yml`, `frontend.yml`) runs checks only. Nothing deploys.
-- **Domain facts** (public DNS/WHOIS):
-  - Registered via Squarespace Domains (registrar Tucows), **expires 2027-10-23**.
-  - DNS is on **Cloudflare**.
-  - Email is Google Workspace (`hello@aiesecaustralia.org`).
-  - No GCP organization exists yet.
-- EXPA docs are in `12. Dev guides/`: the auth flow, developer app, staging, and the GIS
-  GraphQL schema. They're **kept out of git** by Tech Lead decision; they're AIESEC
-  International's material.
 
 ## 5. Architecture
 
@@ -656,96 +634,18 @@ showcase.
   `gcloud auth login` → `cloud-sql-proxy <instance> --port 5434` → `psql`. The steps are in
   `docs/database-changes.md`.
 
-## 16. Migration off Supabase and Vercel: order of operations
-
-1. **Apply for the EXPA developer apps** (staging + prod) from the shared MC account.
-   Request EXPA staging logins for devs. *(14-day lead time, so start now.)*
-2. **GCP foundation:** org, folder, projects, billing, groups, budget.
-3. **Cloud SQL + Artifact Registry + secrets + WIF + Cloud Run (dev) + Firebase (dev)**,
-   with the backend still on Supabase auth code. It deploys and serves `/healthz` and the
-   mock-mode frontend.
-4. **EXPA sign-in code swap** (backend + frontend + migration for `person.expa_id` and
-   `user_session`) behind the dev environment. This replaces DEV-36's Supabase pieces
-   (tickets N6/N7 in `tickets_sprint_6.md`).
-5. **Prod environment + release workflow + monitoring + runbook.**
-6. **Showcase** on prod, demo data.
-7. **Confirm Supabase holds nothing**:
-   `SELECT count(*)` on each table via the session pooler, recorded in the PR.
-   Then **delete the Supabase project**, remove Vercel, and remove both from
-   `external-services.md`.
-8. **Launch gates → v1 cutover:** restore test, APP consult, security audit, incident
-   one-pager, then cutover (§6).
-
-## 17. Files to change (after approval; nothing edited yet)
-
-| File | Change |
-|---|---|
-| `CLAUDE.md` | Stack table: add the hosting row (GCP: Cloud Run, Cloud SQL, Firebase Hosting); "Auth is Supabase" → "Auth is EXPA OAuth (AIESEC's provider); DB is Cloud SQL Postgres". Running it: add `docs/deployment.md`. Current state: EXPA sign-in, dev/prod on GCP. Tech & infra defaults: Database → Cloud SQL Postgres (Sydney); Hosting → Cloud Run + Firebase Hosting; Auth → EXPA OAuth; File storage → Cloud Storage (Sydney); **new Domain/DNS row** (subdomains of `aiesecaustralia.org`, DNS on Cloudflare, registrar Squarespace); budget note |
-| `README.md` | stack table auth row; link to `docs/deployment.md` |
-| `docs/external-services.md` | remove Supabase and Vercel; add Google Cloud (billing, org), Firebase, EXPA developer account, Cloudflare, Squarespace Domains; owners by role |
-| `docs/local-development.md` | env var section (EXPA vars, no Supabase); "Deployed environments" table → Secret Manager / Cloud Run; secret-rotation steps for GCP |
-| `docs/auth.md` | rewrite for EXPA (flow diagram, matching via `expa_id`, sessions, setup checklist for the EXPA apps) |
-| `docs/frontend.md` | auth mode `expa`; no Supabase client |
-| `docs/data-model.md` | `person.expa_id`, `user_session` table, anonymisation nulls `expa_id`, DB role split for `audit_log` |
-| `docs/supabase-schema-changes.md` | **rename and rewrite** → `docs/database-changes.md` (migrations via the Cloud Run Job; manual connect via Auth Proxy; expand/contract rule). Keep git history with `git mv` |
-| `docs/membership-tool-requirements-spec.md` | §9 (EXPA, `expa_id` matching, our own short-lived server-side sessions replace "no tokens of our own"/"managed provider sessions"; sign-in button text); §8.2 (null `expa_id`); §10 Database/Hosting lines; §12 #7 (domains; EXPA `aiesec_email` may be null for some members), #11 resolved |
-| Jira / `ticket.md` | new tickets N1–N15 and the edits to existing tickets (DEV-76 closed, DEV-65 rewritten, …) are in `tickets_sprint_6.md` |
-| `.env.example` | remove `SUPABASE_*`, `VITE_SUPABASE_*`, `VITE_API_URL`, `DEV_ACTOR_HEADER_ENABLED` (stale); add `EXPA_*`, `APP_BASE_URL`, `SESSION_TTL_HOURS`; `VITE_AUTH_MODE=mock|expa` |
-| `docker-compose.yml` | drop `VITE_SUPABASE_*` / `VITE_API_URL` from frontend env |
-| `frontend/package.json` (+ lock) | remove `@supabase/supabase-js`; no replacement |
-| `frontend/vite.config.ts` | `/api` dev proxy |
-| `frontend/src/auth/*`, `src/api/supabaseSession.ts`, `authMode.ts`, `SignInPage.tsx`, `types.ts`, `vite-env.d.ts`, tests | swap to `expaSession.ts`; "Sign in with EXPA" |
-| `backend/app/config.py`, `core/auth.py`, `api/deps.py`, `api/v1/auth.py`, `main.py` | EXPA client + session store; login/callback/logout routes; `no-store` + Origin-check middleware; tests rewritten |
-| `backend/Dockerfile` | add `prod` stage |
-| `backend/migrations/versions/` | `person.expa_id`, `user_session`, DB role grants for `audit_log` |
-| `.github/workflows/` | add `deploy-dev.yml`, `release-prod.yml`, `rollback-prod.yml` |
-| `firebase.json`, `.firebaserc` (new, repo root) | hosting config, `/api/**` → Cloud Run rewrite, SPA fallback, security headers |
-| `infra/` (new) | scripts per §9 |
-| **New docs** | `docs/deployment.md` (architecture diagram, environments, first-time setup, deploy, release, rollback), `docs/runbook.md`, `docs/access-and-ownership.md` (accounts, owners by role, domain registrant, offboarding checklist), `docs/incident-response.md`, `docs/costs.md` (the §11 table, budget alerts, what to do on an alert) |
-| `.gitignore` | add `12. Dev guides/`. **The EXPA decks stay out of the repo** (Tech Lead, 2026-11-09). `docs/auth.md` instead says where to get them: AIESEC developer guides, `aies.ec/developer-guides`, plus the copy in the MC shared drive |
-
-## 18. Left to the builder
-
-- Exact SQLAlchemy pool numbers, the purge mechanism for expired sessions, and naming inside
-  `infra/` scripts.
-- Whether frontend promotion is a rebuild at the tag or `firebase hosting:clone`.
-- The exact Trivy severity threshold and ignore file.
-- Trying `https://localhost` against EXPA staging for local real sign-in.
-- Wording of the "Sign in with EXPA" button and error states, within spec §2A.3.
-
 ## 19. Decisions recorded and open items
 
 **Answered by the Tech Lead (2026-11-09):**
-- **Showcase: second week of December 2026** (about 4–5 weeks from now). See §20.
+- **Showcase: second week of December 2026.** (Demo hosting parked on 2026-12-07; see the status above.)
 - The GCP Organization is created with the `hello@aiesecaustralia.org` login. That account
   then stays in `gcp-org-admins@` as the break-glass account (§10). _Changed 2026-12-04:
   `hello@` is now the operator account for all GCP work, used only by the Tech Lead (§10)._
 - The website's hosting is not part of this budget.
 - The EXPA decks stay out of git.
-- **Don't commit or push** any of this work until the Tech Lead says so.
 
 **Still to verify** (marked [verify] above):
 - Sydney Cloud SQL price and GST
 - the Cloud Run domain-mapping region list
 - the Firebase `__session` rule and Blaze requirement
 - EXPA `state` support and the app type
-
-## 20. Timeline to the showcase (second week of December)
-
-The critical path is **EXPA developer app approval (up to 14 days)**. Without it, there's no
-real sign-in on dev or prod.
-
-| Week of | Must be done |
-|---|---|
-| 9 Nov | EXPA apps (staging + prod) submitted; staging logins requested; GCP org, projects, billing, groups, budget |
-| 16 Nov | Cloud SQL, Artifact Registry, secrets, WIF, dev Cloud Run + Firebase + `members-dev` DNS; `deploy-dev.yml` green |
-| 23 Nov | EXPA sign-in code swap merged and working on dev (if staging approval is late, keep building against stubbed tests and finish on approval) |
-| 30 Nov | prod environment, `release-prod.yml`, monitoring + alerts, `members` DNS, runbook essentials; first release `v0.1.0` with demo data |
-| 7 Dec | **freeze**: only fixes; showcase rehearsal on prod |
-
-**Fallback if EXPA prod approval hasn't arrived by 30 Nov:** run the showcase on the **dev**
-environment (EXPA staging, demo data). Same code, different address. Don't put a mock login on
-prod to fill the gap: that's an anti-goal (§2).
-
-After the showcase (mid-Dec → mid-Jan) come the v1 gates: restore test, APP consult, security
-audit, incident one-pager, Supabase/Vercel removal, then the v1 cutover (§6).

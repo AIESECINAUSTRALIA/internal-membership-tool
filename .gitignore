@@ -111,7 +111,10 @@ Thumbs.db
 *.swp
 *.swo
 *~
-.claude/settings.local.json
+# Claude Code's local folder: settings, working plans and specs, the metrics template.
+# Kept out of git (Tech Lead, 2026-12-09). Anything that must outlast the work goes
+# into docs/ (lasting design decisions: docs/design/).
+.claude/
 
 # AIESEC International's EXPA developer guides: kept out of git (Tech Lead, 2026-11-09).
 # Get them from aies.ec/developer-guides or the MC shared drive.
