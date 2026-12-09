@@ -10,8 +10,9 @@ one-row-per-entity shape.
 (`attribute_id`) per reporting period (`period_start`/`period_end`), or per
 discrete event for functions that track events instead of periods. Never
 store a pre-summed total — every LC/function/team/date-range rollup is a
-`SUM(value_number)` computed at query time (see
-`app/repositories/kpi.py::sum_by_function`). This rule is not a DB
+rollup computed at query time (sum, average or latest, per the KPI's
+`aggregation`) (see
+`app/repositories/kpi.py::rollup_by_function`). This rule is not a DB
 constraint (a function might legitimately log more than one event-based
 record in the same window) — it's enforced by convention and by
 `app/repositories/kpi.py::record_kpi` being the only write path.
@@ -85,8 +86,8 @@ class HomeChartDefault(Base):
     `function` and `attribute` don't reference each other
     (`attribute.function_id` already points at `function`).
 
-    `attribute_id` must be an active KPI attribute that is this function's own
-    or shared (`function_id` NULL). A plain FK can't express that, so
+    `attribute_id` must be an active KPI attribute the function can use (the
+    rule on `FunctionMetric` below). A plain FK can't express that, so
     `app/repositories/kpi.py::set_home_chart_default` checks it and is the
     only write path.
     """
@@ -97,3 +98,30 @@ class HomeChartDefault(Base):
     # the database rather than by convention.
     function_id: Mapped[int] = mapped_column(ForeignKey("function.id"), primary_key=True)
     attribute_id: Mapped[int] = mapped_column(ForeignKey("attribute.id"))
+
+
+class FunctionMetric(Base):
+    """Which functions use a KPI (MVP task 1.2, docs/data-model.md).
+
+    One metric can belong to several functions: `initial_contact` to every exchange
+    function, `accounts_engaged` to every marketing function (BnM, MaC, DM, MKT),
+    since LCs name the same work differently. One row per (function, KPI) pair.
+
+    The rule for "can function F use KPI M", in `app/repositories/kpi.py::
+    metric_available_to` and nowhere else:
+
+    1. M has rows here -> only the functions linked here.
+    2. M has no rows -> the older single `attribute.function_id` (NULL = every
+       function). Kept so KPIs created before this table keep working.
+    3. A membership with no function (a president) -> only KPIs with no rows here
+       and `attribute.function_id` NULL.
+
+    No cascades: deleting a function or KPI that is still linked fails instead of
+    quietly dropping the link. `set_metric_functions` is the write path.
+    """
+
+    __tablename__ = "function_metric"
+    __table_args__ = (Index("ix_function_metric_attribute_id", "attribute_id"),)
+
+    function_id: Mapped[int] = mapped_column(ForeignKey("function.id"), primary_key=True)
+    attribute_id: Mapped[int] = mapped_column(ForeignKey("attribute.id"), primary_key=True)

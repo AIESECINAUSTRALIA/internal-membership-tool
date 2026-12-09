@@ -241,7 +241,7 @@ describe('Add member: what each position may offer (§3.4, §3.6)', () => {
     expect(keys(addablePositions(actor, me.permissions, ref.positions, lcs[0]))).toEqual(['member', 'team_leader'])
     const tl = ref.positions.find((p) => p.key === 'team_leader')!
     const fns = addableFunctions(actor, me.permissions, ref.functions, tl)
-    expect(fns.length).toBe(14) // every function except President
+    expect(fns.length).toBe(16) // every function except President (17 in total)
     expect(keys(fns)).not.toContain('president')
   })
 

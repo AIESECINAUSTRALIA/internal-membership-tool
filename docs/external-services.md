@@ -20,7 +20,7 @@ Registry of third-party services this project depends on. One row per service.
 
 **Decision (2026-11-09):** all deployment and hosting moves to **Google Cloud**. Supabase
 and Vercel are being retired. Design:
-`docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+`docs/design/gcp-deployment.md`.
 
 ---
 

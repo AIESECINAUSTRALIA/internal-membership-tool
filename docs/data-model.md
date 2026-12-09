@@ -1,11 +1,17 @@
 # Data model
 
-Explains the tables introduced in the initial schema migration
-(`backend/migrations/versions/0b11f06365cd_initial_schema.py`) and those added
-since (each section names its migration), for a reader
+Explains the tables created by the schema migrations (today a single one,
+`backend/migrations/versions/0001_initial_schema.py`), for a reader
 with no prior context. See `docs/membership-tool-requirements-spec.md` §4.1
 for the source requirements — this doc explains the *implementation*, the
 spec explains the *why* at a product level.
+
+**Migration history was squashed on 2026-12-09.** Before any release, the 13
+migrations written until then were replaced by one, `0001_initial_schema`, which
+builds an identical schema and the same lookup rows (checked with `pg_dump`). The
+old files are in git history. New changes are new migrations on top of `0001`.
+If a local database ran the old migrations, `make migrate` can't find its revision:
+run `docker compose down -v && make bootstrap`.
 
 Every table lives in a SQLAlchemy model under `backend/app/models/`:
 
@@ -118,8 +124,7 @@ code or writing a migration.
   that already reference it (spec §1.5: "renaming or deactivating a lookup
   value must never break historical records that point at it").
 
-Seeded from `backend/app/seeds/seed_lookups.py` with a **working baseline**,
-not the authoritative list — see "Seed data" below.
+Seeded with the spec §2 positions and the agreed functions — see "Seed data" below.
 
 ### `person`
 
@@ -163,7 +168,7 @@ to a person only indirectly, through `membership`.
 
 #### EXPA identity
 
-Migration `39a779be658e` adds `person.expa_id`, a nullable,
+`person.expa_id` is a nullable,
 unique string containing the person's stable EXPA identifier.
 
 At first successful EXPA sign-in, the backend matches the verified
@@ -179,7 +184,7 @@ must clear `expa_id` when implemented. Until then, the manual procedure in
 
 ### `user_session`
 
-Added by migration `39a779be658e`.
+Added for EXPA sign-in (DEV-82).
 
 Stores pending OAuth attempts and authenticated server-side sessions.
 
@@ -295,7 +300,7 @@ a new end date are cut to it. A row that starts after it is closed on its own st
 
 ### `audit_log`
 
-Added by `backend/migrations/versions/4566b47c3298_add_audit_log.py`. One row
+One row
 per privacy/config action or sign-in (spec §8.4): who acted
 (`actor_membership_id`, or `actor_person_id` for sign-ins, which happen
 before a membership is chosen; both null for `system`), what they did
@@ -446,7 +451,7 @@ The rules live in `app/repositories/attribute.py` (`create_attribute`,
 
 **Retiring (`active = false`)** is the only "delete" — there is no delete endpoint.
 A retired attribute keeps every value already recorded against it, and those values
-still count in rollups (`sum_by_function` doesn't look at `active`). It just takes no
+still count in rollups (`rollup_by_function` doesn't look at `active`). It just takes no
 new values: `validate_and_coerce` (shared by `set_attribute_value` and `record_kpi`)
 rejects writes to it. Reactivating undoes this. To change a locked `data_type`, retire
 the attribute and add a new one with a new `key`.
@@ -513,8 +518,9 @@ enforced by `app/repositories/kpi.py::record_kpi` being the only write path, not
 constraint — a hard uniqueness constraint on `(attribute_id, membership_id,
 period_start, period_end)` would incorrectly block a function logging more than one
 event-based record in the same window. **Never store a pre-summed total**: every
-LC/function/team/date-range rollup is a `SUM(value_number)` computed at query time
-(`app/repositories/kpi.py::sum_by_function`), never a maintained aggregate.
+LC/function/team/date-range rollup is computed at query time
+(`app/repositories/kpi.py::rollup_by_function`, `monthly_totals`), never a maintained
+aggregate. How records combine depends on the KPI's `aggregation` (below).
 
 - `attribute_id` must reference an `attribute` row with `applies_to = 'kpi'`. A plain
   FK can't express that condition (it can only say "some row in `attribute` exists"),
@@ -528,11 +534,48 @@ LC/function/team/date-range rollup is a `SUM(value_number)` computed at query ti
   `kpi_record` rows — this matches the append-only history convention `membership` /
   `team_member` already use, and means a team's historical KPI rollup reflects who was
   actually on it at the time, not who's on it now.
-- Rollup queries (`sum_by_function`) use **overlap** semantics against the requested
+- Rollup queries (`rollup_by_function`) use **overlap** semantics against the requested
   date range (`period_start <= :range_end AND period_end >= :range_start`), not
   "fully contained in the range" — a dashboard's arbitrary custom range (spec §6)
   won't usually line up exactly with recorded periods, and excluding a record just
   because it straddles the range boundary would silently under-report.
+
+### `attribute.aggregation`: how a KPI's values combine
+
+Added in migration `0002` (MVP task 1.2). When several records become one number
+(several weeks, several members), the KPI says how:
+
+| Value | Rollup | Use it for | Example |
+|---|---|---|---|
+| `SUM` (default) | adds them up | counts | `initial_contact`, meetings |
+| `AVERAGE` | their mean | scores, durations | Event NPS, process time |
+| `LATEST` | the value with the latest `period_end` (ties: latest `recorded_at`, then highest `id`) | balances, sizes | cash at bank, HR size |
+
+Both rollups call `app/repositories/kpi.py::aggregate_values`. This fixes the old
+national sheet's year-to-date column, which summed NPS and cash at bank. Existing KPIs
+became `SUM`, which is what every rollup did before. The stored records never change:
+switching a KPI's aggregation only changes how they're combined when shown. It isn't
+editable in the Admin console yet (post-demo); the metric seed (task 1.6) sets it.
+
+### `function_metric`: which functions use a KPI
+
+Added in migration `0002` (MVP task 1.2). One row per (function, KPI) pair; primary
+key `(function_id, attribute_id)`; no cascades. It lets one KPI belong to several
+functions: `initial_contact` to every exchange function, and `accounts_engaged` to
+every marketing naming variant (BnM, MaC, DM, MKT; see spec §2).
+
+**The rule for "can function F use KPI M"**, in
+`app/repositories/kpi.py::metric_available_to` and nowhere else:
+
+1. M has rows in `function_metric` → only the linked functions.
+2. M has none → the older single `attribute.function_id`: NULL means every function.
+   Kept so KPIs created before this table keep working.
+3. A membership with **no function** (a president) → only KPIs with no links and
+   `function_id` NULL. (Open for SONA, task 6.3: LC-level numbers recorded by an LCP.)
+
+It's used by `record_kpi` (a member can only record KPIs their function uses), the
+homepage chart's KPI list and default, and `metrics_for_function`. The write path is
+`set_metric_functions`. It isn't editable in the Admin console yet (post-demo).
 
 **Indexes (spec §10):** `kpi_record(attribute_id, membership_id, period_start)` for a
 date-range rollup of one KPI scoped to a member, and `membership(lc_id, function_id,
@@ -542,7 +585,7 @@ start_date, end_date)` for resolving a scope's active memberships — both added
 
 ## `home_chart_default`
 
-Added in migration `f006558c355d`. Which KPI the homepage chart plots for a function
+Which KPI the homepage chart plots for a function
 when the viewer doesn't pick one (spec §2A.4). The product decision behind it is in
 `docs/home-chart.md`.
 
@@ -560,8 +603,8 @@ reference each other, which needs `use_alter` in SQLAlchemy and a three-step see
 order. A lookup table keeps every FK one-way, and can grow (e.g. a different default
 per position level) without touching `function`.
 
-**What the FK can't check.** The attribute must be an active KPI that is this
-function's own or shared (`function_id` NULL).
+**What the FK can't check.** The attribute must be an active KPI the function can
+use (the `function_metric` rule above).
 `app/repositories/kpi.py::set_home_chart_default` checks that and is the only write
 path. If a KPI is deactivated or moved to another function *after* being set as a
 default, the row is left alone, and `resolve_home_chart_kpi` treats it as "no default"
@@ -587,11 +630,25 @@ database.
 
 ## Seed data
 
-`backend/app/seeds/seed_lookups.py` seeds `position` and `function` with an
-**older working baseline**. The authoritative lists are now in spec §2 (seven
-positions with a level and rank, and fifteen functions), so the seed needs
-updating to match — see "Known differences from the spec" below. Positions and
-functions stay runtime-editable (spec §1.5) once seeded.
+`position` and `function` hold the lists in spec §2: seven positions with a level
+and rank, and seventeen functions (spec §2's fifteen with MX replacing TM, plus MKT
+and EwA, Tech Lead decision 2026-12-09). Positions and functions stay
+runtime-editable (spec §1.5).
+
+Two places put them there:
+
+- **Migration `0001_initial_schema`** inserts them. (Before the squash, a data
+  migration replaced the first seed's placeholder functions: `igv`, `igte`,
+  `ogta_oget`, `fnl`, `pmim_digital`, `mxp`. They were deleted, a one-off since no
+  database held data. From now on a retired lookup is set inactive, never deleted,
+  spec §1.5.)
+- **`backend/app/seeds/seed_lookups.py`** has the same lists, but only inserts keys
+  that are missing. On a migrated database it adds nothing. It never updates or
+  deletes, so it can't undo an admin's edits.
+
+`backend/tests/test_seed_alignment.py` checks the database, the migration's lists and
+the seed's lists all agree. To change the lists on existing databases, write a new
+data migration and update the seed and that test in the same PR.
 
 The seed script is idempotent (checks existing `key`s before inserting), so
 running `make seed` more than once is safe.
@@ -621,17 +678,15 @@ the same PR.
 | `person.timezone` | Added, set from the LC of the most recent membership | Same (spec §4.1) |
 | `lc.state` | Added (nullable, FK to `state_timezone`) | Same (spec §4.1) |
 | `membership.end_date` | Nullable | Required when adding a membership (spec §5.3) |
-| `position.rank` | **Done** (DEV-0049, migration `b4e81d2c9a07`): higher number = higher position | Same (spec §2) |
+| `position.rank` | **Done** (DEV-0049): higher number = higher position | Same (spec §2) |
 | `position.level`, `position.can_add_same_rank` | Added and filled in for the spec §2 keys (DEV-0049). No trigger yet | A trigger enforcing the level-match rule (spec §3.6, §3.4) |
-| Seeded positions | `lcp`, `lcvp`, `team_leader`, `member` | Also `mcd`, `mcvp`, `mcp`, with level and rank from spec §2 |
-| Seeded functions | Ten, including `igv`, `igte`, `mkt` | The fifteen in spec §2. No incoming functions |
 | `audit_log` protection | Application code only | DB-level: the runtime role `mt_runtime` gets only `INSERT`/`SELECT` on `audit_log`. Migrations run as a separate migrator role (spec §8.4; GCP design §5.3) |
 
-Two things to watch when fixing the seeds:
+Two things to watch when changing seeds:
 
 - `seed_lookups.py` only **inserts** keys that don't exist yet. Re-running it will
-  **not** change the ranks of existing rows, and will not remove old functions
-  like `igv`. Use a data migration or an update step, and deactivate (don't
+  **not** change existing rows. To change the positions or functions on existing
+  databases, write a new data migration (matching rows by `key`), and deactivate (don't
   delete) retired functions (spec §1.5).
 - `lc.type` is stored as `'LC'` / `'MC'` (uppercase). The spec's lowercase
   `lc` / `mc` is informal wording, so keep the implemented values.
@@ -662,7 +717,7 @@ rules with the main app's Add member through `membership_conflict` and
 `end_memberships_in_other_lcs` in `membership.py`, so the two can't drift apart.
 `backend/app/repositories/kpi.py`
 is the write path and rollup query for `kpi_record` (`record_kpi`,
-`sum_by_function`). As more tickets add read patterns (e.g. "all memberships
+`rollup_by_function`). As more tickets add read patterns (e.g. "all memberships
 for an LC", "who leads this team"), add functions to the relevant file
 rather than writing ad-hoc queries in API route handlers — keeps query logic
 in one place and testable independent of FastAPI.

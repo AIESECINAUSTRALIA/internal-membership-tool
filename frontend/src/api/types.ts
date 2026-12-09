@@ -469,6 +469,14 @@ export interface AdminPersonQuery {
   pageSize: number
 }
 
+/** Someone the local dev sign-in can sign in as (GET /api/v1/auth/dev-personas). */
+export interface DevPersona {
+  email: string
+  fullName: string
+  /** Ready-to-show labels, e.g. "LC Vice President · oGV · Melbourne Uni". */
+  memberships: string[]
+}
+
 // ---------------------------------------------------------------------------
 // The one interface every page uses
 // ---------------------------------------------------------------------------
@@ -477,11 +485,15 @@ export interface Api {
   // Session
   /** The signed-in person, or null when signed out or the session expired. */
   getMe(): Promise<Me | null>
-  /** 'expa' for real sign-in (api/expaSession.ts); unset means the development
-   * placeholder (the mock). The sign-in page shows the matching button (§2A.3). */
-  readonly signInMethod?: 'mock' | 'expa'
-  /** Mock: signs in as a persona. EXPA: leaves for EXPA's sign-in page (§2A.3, §9). */
-  signIn(): Promise<void>
+  /** 'expa' for real sign-in (api/expaSession.ts); 'dev' for the local dev sign-in
+   * (api/devSession.ts); unset means the development placeholder (the mock). The
+   * sign-in page shows the matching buttons (§2A.3). */
+  readonly signInMethod?: 'mock' | 'expa' | 'dev'
+  /** Mock: signs in as a persona. EXPA: leaves for EXPA's sign-in page (§2A.3, §9).
+   * Dev: signs in as the seeded person with this email (`asEmail` is required). */
+  signIn(asEmail?: string): Promise<void>
+  /** Dev sign-in only: who you can sign in as. */
+  listDevPersonas?(): Promise<DevPersona[]>
   signOut(): Promise<void>
   /** Calls `listener` whenever the signed-in identity may have changed outside the app's
    * own signIn/signOut (e.g. an API call finding the session expired). Returns

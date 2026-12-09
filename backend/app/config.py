@@ -9,6 +9,7 @@ type and a safe default. Code imports `get_settings()` instead of calling
 """
 
 from functools import lru_cache
+from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -48,6 +49,12 @@ class Settings(BaseSettings):
     # (they run out within SESSION_TTL_HOURS). See docs/auth.md.
     allowed_email_domains: str = "aiesec.net"
 
+    # Local dev sign-in: "sign in as any seeded person" without EXPA, so features can
+    # be tested on a laptop against the real backend. LOCAL ONLY: the app refuses to
+    # start with this on unless both URLs above are localhost (see
+    # `check_dev_login_is_local` and docs/auth.md, "Local dev sign-in").
+    dev_login_enabled: bool = False
+
     @property
     def allowed_email_domain_set(self) -> frozenset[str]:
         """`allowed_email_domains` split, trimmed and lower-cased."""
@@ -62,6 +69,42 @@ class Settings(BaseSettings):
         """True on deployments. Cookies are marked `Secure` only then, because some
         browsers (Safari) drop `Secure` cookies on plain http://localhost."""
         return self.app_base_url.strip().lower().startswith("https://")
+
+
+# Host names that only ever mean "this computer".
+LOCAL_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _is_local(url: str) -> bool:
+    """True only when the URL's host *is* localhost. We parse the URL rather than
+    check `url.startswith("http://localhost")`, which `http://localhost.evil.com`
+    would pass."""
+    return urlparse(url.strip()).hostname in LOCAL_HOSTNAMES
+
+
+def check_dev_login_is_local(settings: Settings) -> None:
+    """Refuse to run with the dev sign-in switched on anywhere but a laptop.
+
+    Called once when the app starts (app/main.py). A deployed environment always has
+    a real https:// address in APP_BASE_URL and FRONTEND_ORIGIN, so turning
+    DEV_LOGIN_ENABLED on there by mistake stops the app instead of letting anyone sign
+    in as anyone. CLAUDE.md: a mock sign-in must never be enabled on a deployed
+    environment.
+
+    The message names the setting, never its value.
+    """
+    if not settings.dev_login_enabled:
+        return
+
+    for name, url in (
+        ("APP_BASE_URL", settings.app_base_url),
+        ("FRONTEND_ORIGIN", settings.frontend_origin),
+    ):
+        if not _is_local(url):
+            raise RuntimeError(
+                f"DEV_LOGIN_ENABLED is true but {name} is not a localhost address. "
+                "The local dev sign-in only runs on a laptop: turn it off."
+            )
 
 
 @lru_cache

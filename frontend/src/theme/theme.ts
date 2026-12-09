@@ -39,7 +39,7 @@ export const brand = {
   talent: '#0CB9C1', // Global Talent (oGTa). Black text: 8.73:1
   teacher: '#F48924', // Global Teacher (oGTe). Black text: 8.45:1
   volunteer: '#F85A40', // Global Volunteer (oGV). Black text: 6.53:1
-  purple: '#7552CC', // Member Experience / Talent Management. White text: 5.48:1
+  purple: '#7552CC', // Membership Experience (formerly Talent Management). White text: 5.48:1
   green: '#00c16e', // Black text: 8.85:1
   yellow: '#ffc845', // Black text: 13.60:1
   slate: '#52565E', // Dark gray. White text: 7.36:1, and 7.36:1 as text on white

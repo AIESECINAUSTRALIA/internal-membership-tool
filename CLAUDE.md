@@ -29,7 +29,7 @@ Monorepo, two sub-projects:
 people sign in with their EXPA account (AIESEC's own OAuth provider, `auth.aiesec.org`).
 The backend runs the OAuth exchange and keeps its own short server-side sessions. The DB
 is plain Postgres reached by connection string. Design and reasons:
-`docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+`docs/design/gcp-deployment.md`.
 
 > **Authentication:** EXPA sign-in is implemented in the backend (DEV-82) and
 > frontend (DEV-83). The frontend uses relative `/api` URLs and the backend's
@@ -128,10 +128,11 @@ and the report templates.
 
 The next tranche of backend work — schema alignment, the permission matrix, the
 `attribute` / `kpi_record` tables, and real auth — is ticketed in
-`ticket.md` (repo root). It's a working allocation list, not a permanent roadmap:
-update or clear it as tickets land.
+`.claude/ticket.md` (local and git-ignored; Jira is the shared source). It's a working
+allocation list, not a permanent roadmap: update or clear it as tickets land.
 
-**Deployment and EXPA sign-in** are ticketed in `tickets_sprint_6.md`. The target is a
+**Deployment and EXPA sign-in** are ticketed in Jira (local working copy:
+`.claude/tickets_sprint_6.md`). The target is a
 **showcase in the second week of December 2026** on prod, then v1 about a month later.
 
 **Showcase data (Tech Lead decision, 2026-11-30, replaces "demo data only"):** the

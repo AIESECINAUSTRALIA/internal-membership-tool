@@ -30,6 +30,9 @@ seed: ## Load placeholder lookup + attribute/KPI data
 
 test: test-backend test-frontend ## Run all tests
 
+expa-explore: ## Print what EXPA returns (counts only; needs EXPA_ACCESS_TOKEN in .env)
+	$(DC) run --rm backend uv run python scripts/expa_explore.py
+
 test-backend: ## Backend tests
 	$(DC) run --rm backend uv run pytest
 
@@ -51,5 +54,5 @@ shell-backend: ## Shell into the backend container
 psql: ## psql into the database
 	$(DC) exec db sh -c 'psql -U $$POSTGRES_USER -d $$POSTGRES_DB'
 
-.PHONY: help bootstrap up down logs migrate migration seed test test-backend \
+.PHONY: help bootstrap up down logs migrate migration seed expa-explore test test-backend \
         test-frontend lint format shell-backend psql

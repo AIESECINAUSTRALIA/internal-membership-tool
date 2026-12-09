@@ -7,6 +7,8 @@ export interface SignInOptions {
   /** EXPA only: where to go once the browser comes back signed in, e.g. `/admin`.
    * Left out: the person lands on `/`. See `auth/returnTo.ts`. */
   returnTo?: string
+  /** Local dev sign-in only: the seeded person to sign in as. */
+  asEmail?: string
 }
 
 export interface AuthState {

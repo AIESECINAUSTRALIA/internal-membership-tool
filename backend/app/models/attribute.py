@@ -63,6 +63,20 @@ class AttributeEntityType(enum.StrEnum):
     MEMBERSHIP = "membership"
 
 
+class MetricAggregation(enum.StrEnum):
+    """How a KPI's values combine when several records are rolled up into one
+    number (several weeks, several members). MVP task 1.2, docs/data-model.md.
+
+    - `SUM`: add them up. Counts: contacts, calls, meetings. The default.
+    - `AVERAGE`: their mean. Scores and durations: NPS, process time.
+    - `LATEST`: the most recent one. Balances and sizes: cash at bank, HR size.
+    """
+
+    SUM = "sum"
+    AVERAGE = "average"
+    LATEST = "latest"
+
+
 class Attribute(Base):
     """One catalog row per custom field or KPI. `key` is the stable
     machine-readable identifier code refers to; `label` and `validation` are
@@ -103,6 +117,18 @@ class Attribute(Base):
     # Null means it applies across every function.
     function_id: Mapped[int | None] = mapped_column(ForeignKey("function.id"), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # KPIs only: how values combine in rollups. Ignored for custom fields.
+    aggregation: Mapped[MetricAggregation] = mapped_column(
+        Enum(
+            MetricAggregation,
+            name="metricaggregation",
+            native_enum=False,
+            length=10,
+            create_constraint=True,
+        ),
+        default=MetricAggregation.SUM,
+        server_default=MetricAggregation.SUM.name,
+    )
     # Provenance only — which term this attribute/KPI started being tracked in.
     # An FK to `term` (not a free-text field) so it stays consistent with every
     # other term-scoping column in the schema; never used to gate reads/writes.

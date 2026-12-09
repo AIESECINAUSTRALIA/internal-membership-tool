@@ -277,12 +277,16 @@ permissions. A president can add another holder of the same position (an LCP wit
 their own LC, an MCP in the MC), so an outgoing president can give the role to their
 successor directly (§3.4).
 
-**Functions.**
+**Functions.** Decided by the Tech Lead on 2026-12-09 (seeded by migration `0001_initial_schema`):
+**MX (Membership Experience) replaces TM**, and **MKT and EwA are added**. Some LCs
+name the same work differently: one Brand and Marketing (BnM) function, or a split
+into Events / PM and MaC / DM / MKT. Each name is its own function; a metric is
+linked to every function that uses it (`function_metric`).
 
-| Key (proposed) | Function |
+| Key | Function |
 |---|---|
 | `president` | President (for LCP and MCP) |
-| `tm` | Talent Management (TM) |
+| `mx` | Membership Experience (MX) |
 | `fng` | Finance and Governance (FnG) |
 | `od` | Organisational Development (OD) |
 | `ogx` | Outgoing Exchange (oGX) |
@@ -291,11 +295,13 @@ successor directly (§3.4).
 | `ogte` | Outgoing Global Teacher (oGTe) |
 | `bnm` | Brand and Marketing (BnM) |
 | `mac` | Marketing and Communications (MaC) |
+| `mkt` | Marketing (MKT) |
 | `events` | Events |
 | `pm` | Physical Marketing (PM) |
 | `dm` | Digital Marketing (DM) |
 | `bd` | Business Development (BD) |
 | `er` | External Relations (ER) |
+| `ewa` | Engage with AIESEC (EwA) |
 
 **Functions are a flat list.** There is no ranking between functions. Only position
 rank decides who may act on whom (§3.4), so an LCVP in oGV is no higher than an LCVP in
@@ -1180,7 +1186,7 @@ mean, and the deletion-request SLA — before launch.
   The backend runs the OAuth exchange and issues its own server-side session;
   the frontend uses the session cookie with same-origin API requests. Manual
   sign-in on the dev environment against EXPA staging is still to be verified.
-  Design: §5.4 of `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+  Design: §5.4 of `docs/design/gcp-deployment.md`.
 
 `TODO:` Confirm the exact set of official email domains, and whether any legitimate
 users (e.g. new members mid-onboarding) won't yet have an `@aiesec.net` address, or
@@ -1207,7 +1213,7 @@ this product:
 - **Hosting**: **Google Cloud** for all deployment and hosting (decided 2026-11-09):
   Cloud Run for the API and Firebase Hosting for the frontend, in Sydney. Two
   environments, dev and prod. No self-hosted servers. Design:
-  `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+  `docs/design/gcp-deployment.md`.
 - **File/image storage**: object storage, never bytes in DB rows. (Applies if member
   photos / document uploads are added.)
 - **Access to infra**: ≥2 GitHub org owners, ≥2 people with each critical account;

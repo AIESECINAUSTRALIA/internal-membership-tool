@@ -24,7 +24,7 @@ page to say so.
 > - Write migrations so they work while the previous release's code is still live (add
 >   before use, remove in a later release).
 >
-> Design: `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md` §8.
+> Design: `docs/design/gcp-deployment.md` §8.
 
 ---
 
