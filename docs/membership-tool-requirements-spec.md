@@ -277,7 +277,7 @@ permissions. A president can add another holder of the same position (an LCP wit
 their own LC, an MCP in the MC), so an outgoing president can give the role to their
 successor directly (§3.4).
 
-**Functions.** Decided by the Tech Lead on 2026-12-09 (migration `5c2f8a1d9e34`):
+**Functions.** Decided by the Tech Lead on 2026-12-09 (seeded by migration `0001_initial_schema`):
 **MX (Membership Experience) replaces TM**, and **MKT and EwA are added**. Some LCs
 name the same work differently: one Brand and Marketing (BnM) function, or a split
 into Events / PM and MaC / DM / MKT. Each name is its own function; a metric is

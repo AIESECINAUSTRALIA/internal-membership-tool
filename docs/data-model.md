@@ -1,11 +1,17 @@
 # Data model
 
-Explains the tables introduced in the initial schema migration
-(`backend/migrations/versions/0b11f06365cd_initial_schema.py`) and those added
-since (each section names its migration), for a reader
+Explains the tables created by the schema migrations (today a single one,
+`backend/migrations/versions/0001_initial_schema.py`), for a reader
 with no prior context. See `docs/membership-tool-requirements-spec.md` §4.1
 for the source requirements — this doc explains the *implementation*, the
 spec explains the *why* at a product level.
+
+**Migration history was squashed on 2026-12-09.** Before any release, the 13
+migrations written until then were replaced by one, `0001_initial_schema`, which
+builds an identical schema and the same lookup rows (checked with `pg_dump`). The
+old files are in git history. New changes are new migrations on top of `0001`.
+If a local database ran the old migrations, `make migrate` can't find its revision:
+run `docker compose down -v && make bootstrap`.
 
 Every table lives in a SQLAlchemy model under `backend/app/models/`:
 
@@ -162,7 +168,7 @@ to a person only indirectly, through `membership`.
 
 #### EXPA identity
 
-Migration `39a779be658e` adds `person.expa_id`, a nullable,
+`person.expa_id` is a nullable,
 unique string containing the person's stable EXPA identifier.
 
 At first successful EXPA sign-in, the backend matches the verified
@@ -178,7 +184,7 @@ must clear `expa_id` when implemented. Until then, the manual procedure in
 
 ### `user_session`
 
-Added by migration `39a779be658e`.
+Added for EXPA sign-in (DEV-82).
 
 Stores pending OAuth attempts and authenticated server-side sessions.
 
@@ -294,7 +300,7 @@ a new end date are cut to it. A row that starts after it is closed on its own st
 
 ### `audit_log`
 
-Added by `backend/migrations/versions/4566b47c3298_add_audit_log.py`. One row
+One row
 per privacy/config action or sign-in (spec §8.4): who acted
 (`actor_membership_id`, or `actor_person_id` for sign-ins, which happen
 before a membership is chosen; both null for `system`), what they did
@@ -541,7 +547,7 @@ start_date, end_date)` for resolving a scope's active memberships — both added
 
 ## `home_chart_default`
 
-Added in migration `f006558c355d`. Which KPI the homepage chart plots for a function
+Which KPI the homepage chart plots for a function
 when the viewer doesn't pick one (spec §2A.4). The product decision behind it is in
 `docs/home-chart.md`.
 
@@ -593,11 +599,11 @@ runtime-editable (spec §1.5).
 
 Two places put them there:
 
-- **Data migration `5c2f8a1d9e34`** inserts and corrects them on every database,
-  matching rows by `key`. It also **deleted** the six placeholder functions from the
-  very first seed (`igv`, `igte`, `ogta_oget`, `fnl`, `pmim_digital`, `mxp`). That was
-  a one-off: no database held data yet. From now on a retired lookup is set
-  inactive, never deleted (spec §1.5).
+- **Migration `0001_initial_schema`** inserts them. (Before the squash, a data
+  migration replaced the first seed's placeholder functions: `igv`, `igte`,
+  `ogta_oget`, `fnl`, `pmim_digital`, `mxp`. They were deleted, a one-off since no
+  database held data. From now on a retired lookup is set inactive, never deleted,
+  spec §1.5.)
 - **`backend/app/seeds/seed_lookups.py`** has the same lists, but only inserts keys
   that are missing. On a migrated database it adds nothing. It never updates or
   deletes, so it can't undo an admin's edits.
@@ -634,7 +640,7 @@ the same PR.
 | `person.timezone` | Added, set from the LC of the most recent membership | Same (spec §4.1) |
 | `lc.state` | Added (nullable, FK to `state_timezone`) | Same (spec §4.1) |
 | `membership.end_date` | Nullable | Required when adding a membership (spec §5.3) |
-| `position.rank` | **Done** (DEV-0049, migration `b4e81d2c9a07`): higher number = higher position | Same (spec §2) |
+| `position.rank` | **Done** (DEV-0049): higher number = higher position | Same (spec §2) |
 | `position.level`, `position.can_add_same_rank` | Added and filled in for the spec §2 keys (DEV-0049). No trigger yet | A trigger enforcing the level-match rule (spec §3.6, §3.4) |
 | `audit_log` protection | Application code only | DB-level: the runtime role `mt_runtime` gets only `INSERT`/`SELECT` on `audit_log`. Migrations run as a separate migrator role (spec §8.4; GCP design §5.3) |
 
@@ -642,7 +648,7 @@ Two things to watch when changing seeds:
 
 - `seed_lookups.py` only **inserts** keys that don't exist yet. Re-running it will
   **not** change existing rows. To change the positions or functions on existing
-  databases, use a data migration (as `5c2f8a1d9e34` did), and deactivate (don't
+  databases, write a new data migration (matching rows by `key`), and deactivate (don't
   delete) retired functions (spec §1.5).
 - `lc.type` is stored as `'LC'` / `'MC'` (uppercase). The spec's lowercase
   `lc` / `mc` is informal wording, so keep the implemented values.

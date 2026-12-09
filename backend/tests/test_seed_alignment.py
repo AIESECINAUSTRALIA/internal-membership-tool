@@ -1,8 +1,8 @@
 """Positions and functions match the agreed lists (spec §2, Tech Lead decision 2026-12-09).
 
 The lists live in three places on purpose: this test (the reference), the data
-migration `5c2f8a1d9e34` (which fixes existing databases) and `seed_lookups.py` (a
-safety net for fresh ones). Migrations must not import app code, so they can't share
+migration `0001_initial_schema` (which inserts them) and `seed_lookups.py` (a safety
+net). Migrations must not import app code, so they can't share
 one constant. These tests make sure the three never drift apart.
 """
 

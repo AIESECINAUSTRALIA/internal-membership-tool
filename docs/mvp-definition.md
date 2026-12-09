@@ -625,7 +625,7 @@ TL and an MCVP to test anything.
 
 ### Step 1: foundation (6 h)
 
-- [x] **1.1 Seed alignment** (1 h). **Done 2026-12-09** (migration `5c2f8a1d9e34`, plan
+- [x] **1.1 Seed alignment** (1 h). **Done 2026-12-09** (now part of migration `0001_initial_schema` after the squash; plan
   `docs/superpowers/plans/2026-12-09-seed-alignment.md`).
   - The seven spec §2 positions with level and rank. **17 functions** (Tech Lead,
     2026-12-09): spec §2's fifteen with **MX replacing TM**, plus **MKT** and **EwA**,

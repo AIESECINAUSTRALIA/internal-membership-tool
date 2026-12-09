@@ -56,7 +56,7 @@ Everyday commands after that:
 | `make up` | start the stack in the foreground (logs stream; Ctrl-C stops) |
 | `make down` | stop and remove the containers |
 | `make logs` | tail all logs |
-| `make migrate` | apply migrations |
+| `make migrate` | apply migrations. Migrations were squashed into one on 2026-12-09: if it can't find a revision, run `docker compose down -v && make bootstrap` |
 | `make migration name="add teams"` | autogenerate a migration from model changes |
 | `make seed` | load placeholder lookup data |
 | `make test` / `make test-backend` / `make test-frontend` | run test suites |

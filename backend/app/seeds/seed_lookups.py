@@ -7,12 +7,11 @@
 Both tables stay editable in the Admin console (spec §1.5): these lists are where a
 fresh database starts, not a ceiling.
 
-How this relates to the migration: data migration `5c2f8a1d9e34` already inserts and
-corrects these rows (and deleted the old placeholders), and migrations run before
-seeds. So on any migrated database this script adds nothing: it's a safety net. It
-only INSERTS missing keys, never updates or deletes, so it can't undo an admin's
-edits. To change existing rows across every database, write a data migration.
-`tests/test_seed_alignment.py` checks the two lists agree.
+How this relates to the migration: `0001_initial_schema` already inserts these rows,
+and migrations run before seeds. So on any migrated database this script adds
+nothing: it's a safety net. It only INSERTS missing keys, never updates or deletes,
+so it can't undo an admin's edits. To change existing rows across every database,
+write a data migration. `tests/test_seed_alignment.py` checks the two lists agree.
 
 Idempotent: running it more than once (`make seed`) is safe.
 """

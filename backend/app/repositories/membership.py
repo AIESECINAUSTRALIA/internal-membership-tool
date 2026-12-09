@@ -86,7 +86,7 @@ def get_active_memberships_for_person(
 # The three helpers below read a position's settings from the `position` table,
 # which admins edit on the Positions & functions screen (DEV-0049). Each falls back
 # to the hardcoded spec §2 values (by key) only while the column is still empty,
-# e.g. on a database that hasn't run migration b4e81d2c9a07 yet.
+# e.g. for a position an admin added without filling them in.
 
 
 def effective_position_rank(pos: Position | None) -> int:
