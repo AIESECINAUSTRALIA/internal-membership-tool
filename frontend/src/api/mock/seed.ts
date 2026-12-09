@@ -42,7 +42,7 @@ export const POSITIONS: Position[] = [
 /** Spec §2 "Functions". A flat list: functions have no rank. */
 export const FUNCTIONS: FunctionDef[] = [
   { key: 'president', label: 'President', active: true, presidentOnly: true },
-  { key: 'tm', label: 'Talent Management (TM)', active: true, presidentOnly: false },
+  { key: 'mx', label: 'Membership Experience (MX)', active: true, presidentOnly: false },
   { key: 'fng', label: 'Finance and Governance (FnG)', active: true, presidentOnly: false },
   { key: 'od', label: 'Organisational Development (OD)', active: true, presidentOnly: false },
   { key: 'ogx', label: 'Outgoing Exchange (oGX)', active: true, presidentOnly: false },
@@ -51,11 +51,13 @@ export const FUNCTIONS: FunctionDef[] = [
   { key: 'ogte', label: 'Outgoing Global Teacher (oGTe)', active: true, presidentOnly: false },
   { key: 'bnm', label: 'Brand and Marketing (BnM)', active: true, presidentOnly: false },
   { key: 'mac', label: 'Marketing and Communications (MaC)', active: true, presidentOnly: false },
+  { key: 'mkt', label: 'Marketing (MKT)', active: true, presidentOnly: false },
   { key: 'events', label: 'Events', active: true, presidentOnly: false },
   { key: 'pm', label: 'Physical Marketing (PM)', active: true, presidentOnly: false },
   { key: 'dm', label: 'Digital Marketing (DM)', active: true, presidentOnly: false },
   { key: 'bd', label: 'Business Development (BD)', active: true, presidentOnly: false },
   { key: 'er', label: 'External Relations (ER)', active: true, presidentOnly: false },
+  { key: 'ewa', label: 'Engage with AIESEC (EwA)', active: true, presidentOnly: false },
 ]
 
 export const LCS: Lc[] = [
@@ -82,7 +84,7 @@ export const TEAMS: Team[] = [
   { id: 'team-usyd-ogv-b', name: 'oGV Team B', lcId: 'lc-usyd', functionKey: 'ogv' },
   { id: 'team-usyd-bnm-a', name: 'BnM Team A', lcId: 'lc-usyd', functionKey: 'bnm' },
   { id: 'team-usyd-ogta-a', name: 'oGTa Team A', lcId: 'lc-usyd', functionKey: 'ogta' },
-  { id: 'team-usyd-tm-a', name: 'TM Team A', lcId: 'lc-usyd', functionKey: 'tm' },
+  { id: 'team-usyd-mx-a', name: 'MX Team A', lcId: 'lc-usyd', functionKey: 'mx' },
   { id: 'team-mu-ogv-a', name: 'oGV Team A', lcId: 'lc-mu', functionKey: 'ogv' },
   { id: 'team-mu-bnm-a', name: 'BnM Team A', lcId: 'lc-mu', functionKey: 'bnm' },
   { id: 'team-unsw-ogv-a', name: 'oGV Team A', lcId: 'lc-unsw', functionKey: 'ogv' },
@@ -412,7 +414,7 @@ export function buildSeed(today: IsoDate): MockDb {
   membership('p-riley', 'lc-mc', 'mcvp', 'ogv', null)
 
   person('p-casey') // term ended: signs in, sees the not-allocated page
-  membership('p-casey', 'lc-usyd', 'member', 'tm', 'team-usyd-tm-a', previousWindow)
+  membership('p-casey', 'lc-usyd', 'member', 'mx', 'team-usyd-mx-a', previousWindow)
 
   person('p-priya')
   membership('p-priya', 'lc-usyd', 'team_leader', 'ogta', 'team-usyd-ogta-a')
@@ -431,7 +433,7 @@ export function buildSeed(today: IsoDate): MockDb {
   person('p-mcp')
   membership('p-mcp', 'lc-mc', 'mcp', 'president', null)
   person('p-mcd')
-  membership('p-mcd', 'lc-mc', 'mcd', 'tm', null)
+  membership('p-mcd', 'lc-mc', 'mcd', 'mx', null)
 
   // --- Generated members so the table paginates ---------------------------
   const spread: { lcId: string; fn: string; team: string | null; count: number; leader: boolean }[] = [
@@ -439,7 +441,7 @@ export function buildSeed(today: IsoDate): MockDb {
     { lcId: 'lc-usyd', fn: 'ogv', team: 'team-usyd-ogv-b', count: 6, leader: true },
     { lcId: 'lc-usyd', fn: 'bnm', team: 'team-usyd-bnm-a', count: 5, leader: true },
     { lcId: 'lc-usyd', fn: 'ogta', team: 'team-usyd-ogta-a', count: 4, leader: false },
-    { lcId: 'lc-usyd', fn: 'tm', team: 'team-usyd-tm-a', count: 4, leader: true },
+    { lcId: 'lc-usyd', fn: 'mx', team: 'team-usyd-mx-a', count: 4, leader: true },
     { lcId: 'lc-mu', fn: 'ogv', team: 'team-mu-ogv-a', count: 6, leader: true },
     { lcId: 'lc-mu', fn: 'bnm', team: 'team-mu-bnm-a', count: 4, leader: true },
     { lcId: 'lc-unsw', fn: 'ogv', team: 'team-unsw-ogv-a', count: 5, leader: true },

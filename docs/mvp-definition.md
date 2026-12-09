@@ -32,8 +32,9 @@ Places marked **DECIDE** still need an answer before that part is built.
 | Membership | Add / move / extend within MU | Add to any LC, or to the MC |
 
 The presenter signs in with EXPA as one real account. To show both views, give that
-account's `person` row a membership in each view, or switch to a demo persona with
-mock sign-in on **local only**. **DECIDE:** which of the two you'll use on the day.
+account's `person` row a membership in each view, or present from a laptop with the
+local dev sign-in (step L), switching between seeded people. The dev sign-in can't run on
+the demo host. **DECIDE:** which of the two you'll use on the day.
 
 ---
 
@@ -121,7 +122,8 @@ defaults are set (`docs/template_metrics.md`).
 **Goal:** sign in with EXPA, land on Home. No other sign-in in a deployed demo.
 
 **Already built:** backend OAuth exchange, sessions, `expa_id` linking (DEV-82). Frontend
-"Sign in with EXPA" and not-allocated page (DEV-83). Mock sign-in for local dev.
+"Sign in with EXPA" and not-allocated page (DEV-83). Mock sign-in, and the local dev
+sign-in against the real backend (step L), for local dev only.
 
 **Left to do:**
 - Live test against **EXPA production** (D4), end to end (login → Home → logout → session
@@ -144,13 +146,13 @@ defaults are set (`docs/template_metrics.md`).
 **Goal:** the demo opens on a populated app: LCs, people, memberships, teams, and
 several months of KPI records, so every chart has something to show.
 
-**Already built:** lookup seeds (`seed_lookups.py`, older baseline), placeholder KPI
+**Already built:** lookup seeds (`seed_lookups.py`, the spec §2 lists, task 1.1), placeholder KPI
 catalog (`seed_attributes.py`), `record_kpi` write path, Admin console screens to add
 people and memberships one at a time.
 
 **To build:**
-1. **Seed alignment** (data-model.md "Known differences"): seven positions with level and
-   rank, the fifteen functions from spec §2, retire `igv` / `igte` / `mkt`.
+1. **Seed alignment** (done, task 1.1): seven positions with level and rank, and the
+   17 agreed functions.
 2. **Demo catalog:** the KPIs from D1 as `attribute` rows, plus a `home_chart_default`
    per function.
 3. **Demo seed script** (`make seed-demo`, idempotent): every Australian LC and the MC,
@@ -543,7 +545,7 @@ tested locally against the real backend.
 | Step | Part | Hours | Running total |
 |---|---|---|---|
 | 0 | EXPA explored, metric list filled in, existing tool read | 1 (done) | 1 |
-| L | Local dev sign-in as a seeded person (build plan L) | 1 | 2 |
+| L | Local dev sign-in as a seeded person (build plan L) | 1 (done) | 2 |
 | 1 | Schema: `function_metric`, metric aggregation, `reporting_week`, `kpi_goal`, `lc.expa_office_id`. Seed alignment, real metric catalog, MU/MC demo seed with goals | 6 | 8 |
 | 2 | Membership fixes: only what the demo clicks (part 5) | 1.5 | 9.5 |
 | 3 | Tracking per reporting week, no team grid (part 6) | 4 | 13.5 |
@@ -554,7 +556,7 @@ tested locally against the real backend.
 | 8 | EXPA sign-in live test + Settings check (parts 1, 8) | 1 | 29 |
 | 9 | Full click-through rehearsal, fixes | 1.5 | 30.5 |
 
-Step 0 (exploring, 1 h) is done. The sheet importer (real productivity history) moves to
+Steps 0 (exploring, 1 h) and L (dev sign-in, 1 h) are done, 2026-12-09: 28.5 h left. The sheet importer (real productivity history) moves to
 post-demo, so the demo's real data is the EXPA numbers. **The plan is 0.5 h over and has
 no slack.** If a step overruns, cut from: the Home exchange snapshot, then the Home
 tiles, then the SONA MC view (show one LC's submission instead), then the Data page chart.
@@ -592,35 +594,47 @@ Without this, the real backend can only be reached through EXPA sign-in, which m
 work on localhost and gives you one account. You need to switch between MU LCP, an oGV
 TL and an MCVP to test anything.
 
+**Done 2026-12-09.** How to use it: `docs/auth.md`, "Local dev sign-in". Plan:
+`docs/superpowers/plans/2026-12-09-demo-dev-login.md`.
+
 - [x] **L.1 Backend dev login** (0.5 h)
   - `POST /api/v1/auth/dev-login {email}` creates a normal server-side session for an
-    existing, active, allocated person, exactly like the EXPA callback does after its
-    identity check. Audit-logged as `auth.dev_login`.
-  - Enabled only when `DEV_LOGIN_ENABLED=true`. **The app refuses to start** if it's
-    enabled and `APP_BASE_URL` isn't `http://localhost…` (CLAUDE.md: a mock sign-in must
-    never be enabled on a deployed environment). Off in `.env.example`.
-  - Files: `backend/app/api/v1/auth.py`, `backend/app/config.py`, `backend/app/main.py`.
-  - Done when: tests cover enabled, disabled (404), unknown email (same message as EXPA's
-    not-allocated), and the startup refusal.
+    existing, active, allocated person, using the EXPA callback's rules (it skips only the
+    email-domain check). Audit-logged as `auth.dev_login`. `GET /api/v1/auth/dev-personas`
+    lists who you can pick.
+  - Enabled only when `DEV_LOGIN_ENABLED=true`, otherwise both endpoints answer 404. **The app
+    refuses to start** if it's enabled and `APP_BASE_URL` or `FRONTEND_ORIGIN` isn't
+    localhost, checked on the parsed host name (CLAUDE.md: a mock sign-in must never be
+    enabled on a deployed environment). Off in `.env.example`.
+  - A person with no `expa_id` gets the placeholder `dev-<person id>`, because every request
+    finds its person by `expa_id`. A real EXPA sign-in then no longer matches them by email
+    until "Unlink EXPA". Fine for seeded people. Keep it in mind if a presenter's row is
+    used with dev login before their first EXPA sign-in.
+  - Files: `backend/app/api/v1/dev_auth.py`, `backend/app/schemas/dev_auth.py`,
+    `backend/app/config.py`, `backend/app/main.py`.
 - [x] **L.2 Frontend dev mode** (0.5 h)
-  - `VITE_AUTH_MODE=dev`: the real HTTP API with a sign-in page listing the seeded demo
-    personas (fetched from a dev-only `GET /api/v1/auth/dev-personas`, same guard). A
-    production build ignores `dev`, as it does `mock`.
-  - Files: `frontend/src/api/authMode.ts`, `frontend/src/api/index.ts`,
-    `frontend/src/pages/SignInPage.tsx`.
-  - Done when: you can sign in as two different seeded people in turn, and
-    `docs/auth.md` has a "dev mode" row.
+  - `VITE_AUTH_MODE=dev`: the real HTTP API, with the main and Admin console sign-in pages
+    listing the people to pick from. A production build ignores `dev`, as it does `mock`.
+  - Files: `frontend/src/api/{authMode,devSession,index}.ts`,
+    `frontend/src/auth/DevPersonaList.tsx`, `frontend/src/pages/SignInPage.tsx`,
+    `frontend/src/admin/AdminSignInPage.tsx`.
+  - Left over (minor): the Admin console sign-in footer in dev mode still shows the mock
+    mode's wording.
 
 ---
 
 ### Step 1: foundation (6 h)
 
-- [ ] **1.1 Seed alignment** (1 h)
-  - Data migration: the seven positions with level and rank, and the fifteen functions
-    from spec §2. Deactivate `igv`, `igte`, `mkt` (never delete). `seed_lookups.py`
-    matches, for fresh databases.
-  - Done when: a fresh `make bootstrap` gives exactly the spec §2 lists, and
-    `docs/data-model.md` "Known differences" drops the two seed rows.
+- [x] **1.1 Seed alignment** (1 h). **Done 2026-12-09** (migration `5c2f8a1d9e34`, plan
+  `docs/superpowers/plans/2026-12-09-seed-alignment.md`).
+  - The seven spec §2 positions with level and rank. **17 functions** (Tech Lead,
+    2026-12-09): spec §2's fifteen with **MX replacing TM**, plus **MKT** and **EwA**,
+    names some LCs use. Spec §2 updated to match.
+  - The six old placeholder functions (`igv`, `igte`, `ogta_oget`, `fnl`, `pmim_digital`,
+    `mxp`) were **deleted**, a one-off since no database held data. `mkt` was kept.
+  - **For 1.6:** BnM, Events, PM, MaC, DM and MKT are naming variants of marketing work.
+    Link each marketing metric to every variant that uses it. Grouping variants together
+    on the Data page (a "marketing family") is post-demo.
 - [ ] **1.2 Metric schema** (1 h)
   - Migration: `function_metric (function_id, attribute_id)` with a unique pair, and
     `attribute.aggregation` (`sum` / `average` / `latest`, default `sum`, CHECK constraint).

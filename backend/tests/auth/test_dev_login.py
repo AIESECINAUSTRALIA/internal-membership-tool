@@ -41,6 +41,16 @@ def dev_login_on(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]
     get_settings.cache_clear()
 
 
+@pytest.fixture
+def dev_login_off(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Switch the dev sign-in off for one test, whatever the developer's .env says
+    (the backend container reads .env, where it may well be on)."""
+    monkeypatch.setenv("DEV_LOGIN_ENABLED", "false")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 def _allocated_person(
     db: Session, *, email: str = "test_ada@aiesec.net", full_name: str = "Ada Lovelace"
 ) -> Person:
@@ -63,7 +73,9 @@ def _sessions_for(db: Session, person: Person) -> list[UserSession]:
     return list(db.execute(select(UserSession).where(UserSession.person_id == person.id)).scalars())
 
 
-def test_flag_off_both_endpoints_404(client: TestClient, db_session: Session) -> None:
+def test_flag_off_both_endpoints_404(
+    client: TestClient, db_session: Session, dev_login_off: None
+) -> None:
     _allocated_person(db_session)
 
     assert client.get(PERSONAS_URL).status_code == 404

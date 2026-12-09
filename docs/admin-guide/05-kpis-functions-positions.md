@@ -40,7 +40,7 @@ see [KPIs](#kpis).
 | Word | What it means |
 |---|---|
 | **Position** | A person's role, like Member, Team Leader, LCVP or LCP. |
-| **Function** | The area someone works in, like oGV, Finance or Talent Management. |
+| **Function** | The area someone works in, like oGV, Finance or Membership Experience. |
 | **Level** | Whether the position belongs to an **LC** or to the **MC**. An LC position can only be given in an LC, and an MC position only in the MC. |
 | **Rank** | How senior the position is. **A higher number is more senior**: Member is 1, Team Leader 2, LCVP 3, LCP 4, MCD 5, MCVP 6, MCP 7. People can only add or manage people in positions ranked below their own. |
 | **Can add same rank** | The president rule: an LCP can add another LCP (for example, a co-president), even though they have the same rank. Only presidents have this. |

@@ -118,8 +118,7 @@ code or writing a migration.
   that already reference it (spec §1.5: "renaming or deactivating a lookup
   value must never break historical records that point at it").
 
-Seeded from `backend/app/seeds/seed_lookups.py` with a **working baseline**,
-not the authoritative list — see "Seed data" below.
+Seeded with the spec §2 positions and the agreed functions — see "Seed data" below.
 
 ### `person`
 
@@ -587,11 +586,25 @@ database.
 
 ## Seed data
 
-`backend/app/seeds/seed_lookups.py` seeds `position` and `function` with an
-**older working baseline**. The authoritative lists are now in spec §2 (seven
-positions with a level and rank, and fifteen functions), so the seed needs
-updating to match — see "Known differences from the spec" below. Positions and
-functions stay runtime-editable (spec §1.5) once seeded.
+`position` and `function` hold the lists in spec §2: seven positions with a level
+and rank, and seventeen functions (spec §2's fifteen with MX replacing TM, plus MKT
+and EwA, Tech Lead decision 2026-12-09). Positions and functions stay
+runtime-editable (spec §1.5).
+
+Two places put them there:
+
+- **Data migration `5c2f8a1d9e34`** inserts and corrects them on every database,
+  matching rows by `key`. It also **deleted** the six placeholder functions from the
+  very first seed (`igv`, `igte`, `ogta_oget`, `fnl`, `pmim_digital`, `mxp`). That was
+  a one-off: no database held data yet. From now on a retired lookup is set
+  inactive, never deleted (spec §1.5).
+- **`backend/app/seeds/seed_lookups.py`** has the same lists, but only inserts keys
+  that are missing. On a migrated database it adds nothing. It never updates or
+  deletes, so it can't undo an admin's edits.
+
+`backend/tests/test_seed_alignment.py` checks the database, the migration's lists and
+the seed's lists all agree. To change the lists on existing databases, write a new
+data migration and update the seed and that test in the same PR.
 
 The seed script is idempotent (checks existing `key`s before inserting), so
 running `make seed` more than once is safe.
@@ -623,15 +636,13 @@ the same PR.
 | `membership.end_date` | Nullable | Required when adding a membership (spec §5.3) |
 | `position.rank` | **Done** (DEV-0049, migration `b4e81d2c9a07`): higher number = higher position | Same (spec §2) |
 | `position.level`, `position.can_add_same_rank` | Added and filled in for the spec §2 keys (DEV-0049). No trigger yet | A trigger enforcing the level-match rule (spec §3.6, §3.4) |
-| Seeded positions | `lcp`, `lcvp`, `team_leader`, `member` | Also `mcd`, `mcvp`, `mcp`, with level and rank from spec §2 |
-| Seeded functions | Ten, including `igv`, `igte`, `mkt` | The fifteen in spec §2. No incoming functions |
 | `audit_log` protection | Application code only | DB-level: the runtime role `mt_runtime` gets only `INSERT`/`SELECT` on `audit_log`. Migrations run as a separate migrator role (spec §8.4; GCP design §5.3) |
 
-Two things to watch when fixing the seeds:
+Two things to watch when changing seeds:
 
 - `seed_lookups.py` only **inserts** keys that don't exist yet. Re-running it will
-  **not** change the ranks of existing rows, and will not remove old functions
-  like `igv`. Use a data migration or an update step, and deactivate (don't
+  **not** change existing rows. To change the positions or functions on existing
+  databases, use a data migration (as `5c2f8a1d9e34` did), and deactivate (don't
   delete) retired functions (spec §1.5).
 - `lc.type` is stored as `'LC'` / `'MC'` (uppercase). The spec's lowercase
   `lc` / `mc` is informal wording, so keep the implemented values.

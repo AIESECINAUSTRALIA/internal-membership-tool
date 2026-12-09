@@ -1,13 +1,20 @@
-"""Seed `position` and `function` with a working baseline.
+"""Seed `position` and `function` with the agreed lists.
 
-This is explicitly **not** the authoritative list — spec §2 marks the real
-positions/functions list as a `TODO:`, pending confirmation against AIESEC
-Australia's current national structure docs. Both tables are runtime-editable
-(spec §1.5), so once the authoritative list lands, correcting these rows is an
-admin task done through the app, not a new migration or a code change.
+- **Positions:** the seven in spec §2.
+- **Functions:** the seventeen the Tech Lead chose on 2026-12-09: spec §2's list with
+  MX replacing TM, plus MKT and EwA (names some LCs use). See spec §2.
 
-Idempotent: skips any `key` that already exists, so running this more than
-once (`make seed`) is safe.
+Both tables stay editable in the Admin console (spec §1.5): these lists are where a
+fresh database starts, not a ceiling.
+
+How this relates to the migration: data migration `5c2f8a1d9e34` already inserts and
+corrects these rows (and deleted the old placeholders), and migrations run before
+seeds. So on any migrated database this script adds nothing: it's a safety net. It
+only INSERTS missing keys, never updates or deletes, so it can't undo an admin's
+edits. To change existing rows across every database, write a data migration.
+`tests/test_seed_alignment.py` checks the two lists agree.
+
+Idempotent: running it more than once (`make seed`) is safe.
 """
 
 from sqlalchemy import select
@@ -18,25 +25,50 @@ from app.models.org import Function, Position
 
 # Spec §2: a HIGHER `rank` is a HIGHER position (Member = 1 ... MCP = 7). The
 # permission code compares ranks (§3.4), so this order matters.
-# `can_add_same_rank` is the president exception: an LCP may add another LCP (§3.4).
+# `can_add_same_rank` is the president exception: an LCP may add another LCP, an MCP
+# another MCP (§3.4).
 POSITIONS: list[dict[str, object]] = [
-    {"key": "lcp", "label": "LC President", "rank": 4, "level": "lc", "can_add_same_rank": True},
-    {"key": "lcvp", "label": "LC Vice President", "rank": 3, "level": "lc"},
-    {"key": "team_leader", "label": "Team Leader", "rank": 2, "level": "lc"},
-    {"key": "member", "label": "Member", "rank": 1, "level": "lc"},
+    {"key": "member", "label": "Member", "level": "lc", "rank": 1},
+    {"key": "team_leader", "label": "Team Leader (TL)", "level": "lc", "rank": 2},
+    {"key": "lcvp", "label": "LC Vice President (LCVP)", "level": "lc", "rank": 3},
+    {
+        "key": "lcp",
+        "label": "LC President (LCP)",
+        "level": "lc",
+        "rank": 4,
+        "can_add_same_rank": True,
+    },
+    {"key": "mcd", "label": "MC Director (MCD)", "level": "mc", "rank": 5},
+    {"key": "mcvp", "label": "MC Vice President (MCVP)", "level": "mc", "rank": 6},
+    {
+        "key": "mcp",
+        "label": "MC President (MCP)",
+        "level": "mc",
+        "rank": 7,
+        "can_add_same_rank": True,
+    },
 ]
 
+# A flat list: functions have no rank. Some LCs name the same work differently
+# (one "BnM", or Events/PM plus MaC/DM/MKT), so those are all separate functions.
 FUNCTIONS: list[dict[str, object]] = [
-    {"key": "ogv", "label": "oGV"},
-    {"key": "igv", "label": "iGV"},
-    {"key": "ogta_oget", "label": "oGTa / oGET"},
-    {"key": "igte", "label": "iGTe"},
-    {"key": "bd", "label": "BD"},
-    {"key": "fnl", "label": "F&L"},
-    {"key": "mkt", "label": "MKT"},
-    {"key": "pmim_digital", "label": "PM&IM / Digital"},
-    {"key": "ewa", "label": "EwA"},
-    {"key": "mxp", "label": "MXP"},
+    {"key": "president", "label": "President"},
+    {"key": "mx", "label": "Membership Experience (MX)"},
+    {"key": "fng", "label": "Finance and Governance (FnG)"},
+    {"key": "od", "label": "Organisational Development (OD)"},
+    {"key": "ogx", "label": "Outgoing Exchange (oGX)"},
+    {"key": "ogv", "label": "Outgoing Global Volunteer (oGV)"},
+    {"key": "ogta", "label": "Outgoing Global Talent (oGTa)"},
+    {"key": "ogte", "label": "Outgoing Global Teacher (oGTe)"},
+    {"key": "bnm", "label": "Brand and Marketing (BnM)"},
+    {"key": "mac", "label": "Marketing and Communications (MaC)"},
+    {"key": "mkt", "label": "Marketing (MKT)"},
+    {"key": "events", "label": "Events"},
+    {"key": "pm", "label": "Physical Marketing (PM)"},
+    {"key": "dm", "label": "Digital Marketing (DM)"},
+    {"key": "bd", "label": "Business Development (BD)"},
+    {"key": "er", "label": "External Relations (ER)"},
+    {"key": "ewa", "label": "Engage with AIESEC (EwA)"},
 ]
 
 

@@ -170,7 +170,7 @@ describe('membership rules on the server', () => {
   it.each([
     ['an MC position in an LC (§3.6)', assign({ positionKey: 'mcd' }), "can't be used in an LC"],
     ['an LC position in the MC (§3.6)', assign({ lcId: 'lc-mc' }), "can't be used in the MC"],
-    ['a position at or above your own (§3.4)', assign({ lcId: 'lc-mc', positionKey: 'mcvp', functionKey: 'tm' }), 'at or above your own'],
+    ['a position at or above your own (§3.4)', assign({ lcId: 'lc-mc', positionKey: 'mcvp', functionKey: 'mx' }), 'at or above your own'],
     ['an end before the start', assign({ endDate: inDays(1) }), 'end date'],
     ['the same function twice in one LC', assign({ lcId: 'lc-usyd', functionKey: 'ogv' }), 'already holds that function'],
   ])('refuses %s', async (_label, input, message) => {
@@ -210,7 +210,7 @@ describe('membership rules on the server', () => {
 
   it('refuses to assign yourself or a deactivated person', async () => {
     const api = await apiAs('mcvp')
-    expect((await api.assignMembership('p-riley', assign({ lcId: 'lc-mc', positionKey: 'mcd', functionKey: 'tm' }))).status).toBe('rejected')
+    expect((await api.assignMembership('p-riley', assign({ lcId: 'lc-mc', positionKey: 'mcd', functionKey: 'mx' }))).status).toBe('rejected')
     await api.deactivatePerson('p-sam')
     const result = await api.assignMembership('p-sam', assign())
     expect(result.status === 'rejected' && result.message).toContain('Reactivate')

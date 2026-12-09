@@ -277,12 +277,16 @@ permissions. A president can add another holder of the same position (an LCP wit
 their own LC, an MCP in the MC), so an outgoing president can give the role to their
 successor directly (§3.4).
 
-**Functions.**
+**Functions.** Decided by the Tech Lead on 2026-12-09 (migration `5c2f8a1d9e34`):
+**MX (Membership Experience) replaces TM**, and **MKT and EwA are added**. Some LCs
+name the same work differently: one Brand and Marketing (BnM) function, or a split
+into Events / PM and MaC / DM / MKT. Each name is its own function; a metric is
+linked to every function that uses it (`function_metric`).
 
-| Key (proposed) | Function |
+| Key | Function |
 |---|---|
 | `president` | President (for LCP and MCP) |
-| `tm` | Talent Management (TM) |
+| `mx` | Membership Experience (MX) |
 | `fng` | Finance and Governance (FnG) |
 | `od` | Organisational Development (OD) |
 | `ogx` | Outgoing Exchange (oGX) |
@@ -291,11 +295,13 @@ successor directly (§3.4).
 | `ogte` | Outgoing Global Teacher (oGTe) |
 | `bnm` | Brand and Marketing (BnM) |
 | `mac` | Marketing and Communications (MaC) |
+| `mkt` | Marketing (MKT) |
 | `events` | Events |
 | `pm` | Physical Marketing (PM) |
 | `dm` | Digital Marketing (DM) |
 | `bd` | Business Development (BD) |
 | `er` | External Relations (ER) |
+| `ewa` | Engage with AIESEC (EwA) |
 
 **Functions are a flat list.** There is no ranking between functions. Only position
 rank decides who may act on whom (§3.4), so an LCVP in oGV is no higher than an LCVP in

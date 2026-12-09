@@ -152,8 +152,8 @@ describe('adding a member on the server (§2A.5, §3.4, §3.6, §5.1)', () => {
     const { teams } = await api.getReferenceData()
     const ogtaA = teams.find((t) => t.id === 'team-usyd-ogta-a')!
     expect(ogtaA.leader?.name).toBeTruthy() // p-priya leads it
-    const tmA = teams.find((t) => t.id === 'team-usyd-tm-a')!
-    expect(tmA).toBeDefined()
+    const mxA = teams.find((t) => t.id === 'team-usyd-mx-a')!
+    expect(mxA).toBeDefined()
   })
 
   it('an LC Vice President can pick a specific team, and the membership lands there (§3.4)', async () => {
