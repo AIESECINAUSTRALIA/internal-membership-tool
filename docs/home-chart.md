@@ -81,8 +81,9 @@ Record the answers here, then change the status line at the top.
 
 ## Not done yet
 
-- **Real KPI catalog.** The seeded KPIs and defaults (`seed_attributes.py`) are
-  placeholders until spec §12 #4 lands.
+- ~~Real KPI catalog.~~ **Done (MVP task 1.6):** the real metrics and each function's
+  default are seeded by `seed_metrics.py` (see `docs/data-model.md`, "Seed data").
+  Functions with no metrics (OD, EwA, President) have no default.
 - **Backend function seed** still uses the old function list (see
   `docs/data-model.md` → "Known differences from the spec"), so most spec functions
   have no default yet.

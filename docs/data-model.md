@@ -48,6 +48,11 @@ from `LCType` in `app/models/org.py`.
 - `state` is the Australian state or territory (`NSW`, `VIC`, …). It is a
   foreign key to `state_timezone`, so only known states can be stored. The
   MC has no state.
+- `expa_office_id` is the LC's office id in EXPA, used by the EXPA sync (MVP step
+  4). `short_code` is its short name on the national sheet (`USYD`, `UNSW`, `UTS`,
+  `MQ`, `MU`, `MON`, `RMIT`, `UWA`, `MUR`), used in tables and CSV files. Both are
+  optional (the MC may have neither) and unique, and short codes are uppercase
+  (`ck_lc_short_code_upper`). Added in migration `0003`.
 
 #### `state_timezone`
 
@@ -95,6 +100,12 @@ ended or opened membership and the merge itself are audit-logged.
 A cycle (e.g. a semester or year) used to time-scope memberships and, later,
 KPI data. Just a name and a date range — nothing else references a business
 meaning into this table.
+
+AIESEC Australia's terms are `.1` = 1 December – 31 May and `.2` = 1 June – 30
+November, named by the year they mostly fall in (December 2025 – May 2026 is 26.1).
+**MC terms run 1 August – 31 July** (Tech Lead, 2026-12-10). That pattern is **data in
+this table**, not code: nothing computes terms from dates,
+so if legislation changes the dates, only the rows change (MVP doc, section 11).
 
 ### `position` / `function`
 
@@ -448,6 +459,7 @@ The rules live in `app/repositories/attribute.py` (`create_attribute`,
 | `enum_options` | Options can be added; one still held by a stored value can't be removed. | A stored choice would point at nothing. |
 | `validation` | Checked on save: only the rules that fit the data type (`required` always, `min`/`max` on number and date, `regex` on text), `min <= max`, a regex that compiles. | A bad rule should fail when an admin saves it, not later when someone records a value. Changed rules apply to new writes only. |
 | `label`, `unit`, `function_id` | Freely editable. | Display and scoping only. |
+| `description` | Set by the metric seed; not editable in the Admin console yet (post-demo). | "What counts", shown to whoever records the metric (migration `0004`). |
 
 **Retiring (`active = false`)** is the only "delete" — there is no delete endpoint.
 A retired attribute keeps every value already recorded against it, and those values
@@ -577,11 +589,108 @@ It's used by `record_kpi` (a member can only record KPIs their function uses), t
 homepage chart's KPI list and default, and `metrics_for_function`. The write path is
 `set_metric_functions`. It isn't editable in the Admin console yet (post-demo).
 
+**Owners (`owner`, migration `0004`, MVP task 1.6).** Some numbers are produced by
+one role and only looked at by others. Marketing produces EOIs (expressions of
+interest), which oGX also watches. Exchange produces OPENs onward, which marketing
+also watches. MC's goal sheet lists such a number under both portfolios (oGV
+"# OPENs" and BnM "# GV Opens"), but only the producing role's goal should count.
+
+- `owner = true` marks the links of the owning role. LCs name roles differently, so
+  it's flagged on **every naming variant** of the role: bnm, mac, mkt, events, pm and
+  dm own EOIs; ogx and ogv own OPENs onward (oGX overarches the products). In an LC,
+  the owner is whichever variant it has.
+- Only numbers one role produces and others reference have owners: the EXPA numbers.
+  Shared lead measures (`ec_sat` for every exchange function, the marketing
+  metrics) have none, because each function tracks its own members' work and sets
+  its own goals for it.
+- Ownership affects **goals only**. The goal import (task 1.8) loads the owner's
+  sheet row and warns if another portfolio's row disagrees. The goals API (task 3.4)
+  lets only an owner set a function-level goal. Everyone linked still sees the
+  number.
+- Write it with `set_metric_functions(..., owner_ids=...)` (owners must be linked),
+  read it with `metric_owners(attribute_id)`.
+
+**The funnel's names:** EOI (expression of interest, formerly "sign-up") → OPEN →
+applied → accepted → approved → realised → finished → completed. The sheet's
+"SU→OPEN %" is EOI→OPEN % here.
+
 **Indexes (spec §10):** `kpi_record(attribute_id, membership_id, period_start)` for a
 date-range rollup of one KPI scoped to a member, and `membership(lc_id, function_id,
 start_date, end_date)` for resolving a scope's active memberships — both added in the
 `kpi_record` migration, since `kpi_record` is what starts actually querying
 `membership` that way.
+
+## Weeks (no table)
+
+**Weeks run Monday to Sunday** (Tech Lead decision, 2026-12-10). They're calculated in
+`app/core/weeks.py`, so there is **no calendar table** and nothing to add each year:
+
+- `week_of(day)` gives the week containing any date: the one starting on the Monday on or
+  before it. A Sunday belongs to the week it ends.
+- `weeks_between(start, end)` gives every week overlapping a range, in order.
+- `Week.label` ("7–13 Dec 2026", "28 Dec 2026 – 3 Jan 2027"), and `next()` / `previous()`
+  for the week view, which scrolls week by week.
+
+Tracking stores a week as a `kpi_record` with `period_start` = Monday and `period_end` =
+Sunday.
+
+**A week can cross a month, a term or a year.** Monthly figures split it by days:
+
+| Aggregation | How a crossing week counts in a month |
+|---|---|
+| `sum` | The value × (days of the week in that month ÷ 7). Mon 28 Dec – Sun 3 Jan with 14 chats: 8 to December, 6 to January |
+| `average` | Weighted by those days |
+| `latest` | The latest week that touches the month |
+
+That rule belongs to the rollup queries (MVP tasks 5.1 and 7.1).
+
+**History.** The first version (migration `0003` as drafted 2026-12-09, never committed)
+had a `reporting_week` table copying the national sheet's month-bound calendar ("Jan W1"
+= 1–11 January). It was replaced because it needed MC to supply every year's weeks, and
+those weeks follow no fixed rule. Weekly numbers therefore won't line up with the old
+sheet's; the tool replaces the sheet.
+
+## `kpi_goal`
+
+Goals, the "G" in goal vs actual (migration `0003`, MVP task 1.4, MVP doc section
+11). **Grain: one goal per level, metric and month.**
+
+| Column | Purpose |
+|---|---|
+| `lc_id` | → `lc`. Every goal belongs to an LC |
+| `function_id`, `team_id`, `membership_id` | The level. None set = an **LC** goal; exactly one set = a **function**, **team** or **member** goal. CHECK `ck_kpi_goal_one_level` |
+| `attribute_id` | → `attribute`, the metric (a KPI) |
+| `month` | Always the 1st of the month (CHECK `ck_kpi_goal_first_of_month`) |
+| `value` | The goal for that month |
+
+- **Unique** on all six level/metric/month columns with **NULLS NOT DISTINCT**
+  (Postgres 15+). Without it, Postgres treats every NULL as different, and two
+  LC-level goals for the same metric and month would both be allowed.
+- **Weekly goals are stored monthly.** A "10 a week" goal is converted when it's
+  entered: × (days in the month ÷ 7), for `sum` metrics only.
+- **No sign CHECK on `value`** on purpose: NPS goals can be negative.
+- **Part months are prorated by days** when goals are compared with a date range,
+  and the **level rule** (a goal set at the view's level, else the sum one level down,
+  else none) is applied there too. Both belong to the goal-vs-actual query (task
+  5.1). `goals_for` only returns the monthly rows, at every level.
+- `app/repositories/reporting.py::set_goal` is the write path. It upserts, stores the
+  1st of the month, and makes the checks an FK can't: the metric is a KPI, at most one
+  level is given, the function (or the team's or member's function) can use the metric,
+  a team or member belongs to `lc_id`, and **a member goal's month overlaps the
+  membership** (a NULL `end_date` means still running). It doesn't require the metric to be active, because EXPA and SONA
+  numbers are inactive in Tracking but still have goals. No audit entry or permission
+  check: the goals API (task 3.4) adds those. The goal import (1.8) and the demo seed
+  (1.7) call it directly.
+- No cascades.
+- **Deferred to the goals API (task 3.4):** an atomic upsert (`ON CONFLICT DO UPDATE`), so
+  two saves at the same moment don't fail; a range check on `value` (`Numeric(12, 2)`
+  overflows above 10¹⁰); indexes on the foreign keys.
+
+**Goals for EXPA and SONA numbers.** MC's goal sheet has goals for EOIs, oGV opens
+through completes, process times, revenue and contracts. The metric catalog (task
+1.6, `seed_metrics.py`) seeds them as inactive `attribute` rows, so goals can point at
+them. Where two portfolios list the same number, only the owning role's goal counts
+(`function_metric.owner`, above).
 
 ## `home_chart_default`
 
@@ -652,17 +761,35 @@ data migration and update the seed and that test in the same PR.
 
 The seed script is idempotent (checks existing `key`s before inserting), so
 running `make seed` more than once is safe.
-`backend/app/seeds/seed_attributes.py` seeds a small **placeholder**
-`attribute` catalog the same way — a handful of non-KPI custom fields and a
-handful of KPIs, explicitly **not** the real classification. Spec §12 items 3
-and 4 mark "classify current LC spreadsheet columns into person / membership
-/ KPI attributes" and "per-function KPI list + natural period" as open
-`TODO:`s; nobody has supplied that source data into this repo yet. This seed
-exists so the `attribute` / `attribute_value` / `kpi_record` mechanism could
-be built and tested now rather than blocking on that TODO. Like
-`position`/`function`, both tables are runtime-editable (spec §1.5), so
-replacing the placeholder rows with the real catalog — once it's confirmed —
-is an admin task through the app, not a new migration.
+`backend/app/seeds/seed_attributes.py` seeds a few **placeholder** non-KPI custom
+fields (shirt size, dietary requirements, onboarding complete), explicitly **not**
+the real classification (spec §12 item 3 is still open).
+
+**The KPI catalog is `backend/app/seeds/seed_metrics.py`** (MVP task 1.6, decision D1).
+It is the real list: the lead measures from the Tech Lead's metrics template, the lag
+measures on MC's goal sheet, and the EXPA numbers goals point at.
+
+- **One row per metric**, linked to every function that uses it (`function_metric`).
+  BD and ER never share a key: they target different partner markets.
+- **Inactive means "not typed into Tracking"**, not "unused". EXPA numbers (keys start
+  with `expa_`, filled by `make expa-sync`) and SONA numbers (revenue, contracts,
+  MoUs, partner/delegate NPS, HR size) are seeded inactive. They still have goals.
+  Note that an inactive metric takes no new `kpi_record` rows (`validate_and_coerce`),
+  so SONA's linked numbers (task 6.3) need a write path that allows them.
+- **Insert-only:** a key already in the database is skipped, so its label,
+  description, links and active flag stay as an admin left them. A key never changes;
+  fix a label instead.
+- **Home defaults** are set when a function has none, or when its default is
+  inactive or an old placeholder. An admin's choice is never replaced.
+- The first seed's three placeholder KPIs (`ol_signups`, `ep_interviews`,
+  `eps_matched`) are **deactivated, not deleted**. A default still pointing at one is
+  moved or cleared first.
+- The national sheet's "CC Booked" / "CC Sat" are `ec_booked` / `ec_sat`: **exchange
+  chats**, a meeting with a potential EP to explain the exchange products and
+  recommend projects.
+- Event NPS is averaged across weeks, not weighted by the number of events. That's
+  accepted for the demo.
+
 ## Known differences from the spec
 
 The spec (`docs/membership-tool-requirements-spec.md`) has moved ahead of the

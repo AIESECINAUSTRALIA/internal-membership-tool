@@ -9,7 +9,17 @@ runtime without a developer touching code (spec §1.5).
 import enum
 from datetime import date
 
-from sqlalchemy import Boolean, Date, Enum, ForeignKey, Index, Integer, String, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -24,6 +34,10 @@ class LC(Base):
     """One row per AIESEC entity — a Local Committee, or the MC (`type = MC`)."""
 
     __tablename__ = "lc"
+    # Short codes are uppercase, so "usyd" and "USYD" can't both exist.
+    __table_args__ = (
+        CheckConstraint("short_code = upper(short_code)", name="ck_lc_short_code_upper"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String, unique=True, index=True)
@@ -33,6 +47,11 @@ class LC(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # Australian state/territory; drives members' timezone via `state_timezone`.
     state: Mapped[str | None] = mapped_column(ForeignKey("state_timezone.state"), nullable=True)
+    # The LC's office id in EXPA, used by the EXPA sync (MVP step 4). Optional:
+    # the MC and a new LC may not have one yet.
+    expa_office_id: Mapped[int | None] = mapped_column(Integer, nullable=True, unique=True)
+    # Short name for tables and CSV files, as on the national sheet (USYD, MU...).
+    short_code: Mapped[str | None] = mapped_column(String(10), nullable=True, unique=True)
 
 
 class StateTimezone(Base):

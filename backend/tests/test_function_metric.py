@@ -22,6 +22,7 @@ from app.models.membership import Membership
 from app.models.org import Function
 from app.repositories.attribute import AttributeValidationError
 from app.repositories.kpi import (
+    metric_owners,
     metrics_for_function,
     monthly_totals,
     record_kpi,
@@ -143,6 +144,45 @@ def test_set_metric_functions_refuses_non_kpi_and_unknown_function(db_session: S
         set_metric_functions(db_session, custom_field, [f1.id])
     with pytest.raises(AttributeValidationError):
         set_metric_functions(db_session, metric, [999_999_999])
+
+
+# Owners (task 1.6): a metric several functions see can be owned by one role,
+# flagged on each of that role's naming variants. Only the owners' goals count.
+
+
+def test_set_metric_functions_with_owners(db_session: Session) -> None:
+    metric = make_kpi_attribute(db_session)
+    a, b, c = _functions(db_session, 3)
+    set_metric_functions(db_session, metric, [a.id, b.id, c.id], owner_ids=[a.id, b.id])
+
+    assert metric_owners(db_session, metric.id) == {a.id, b.id}
+    for function in (a, b, c):
+        assert metric.key in _keys(metrics_for_function(db_session, function.id))
+
+
+def test_metric_without_owner(db_session: Session) -> None:
+    metric = make_kpi_attribute(db_session)
+    (a,) = _functions(db_session, 1)
+    _link(db_session, metric, a)
+    assert metric_owners(db_session, metric.id) == set()
+
+
+def test_owner_must_be_linked(db_session: Session) -> None:
+    metric = make_kpi_attribute(db_session)
+    a, b = _functions(db_session, 2)
+    with pytest.raises(AttributeValidationError):
+        set_metric_functions(db_session, metric, [a.id], owner_ids=[b.id])
+
+
+def test_relinking_replaces_owners(db_session: Session) -> None:
+    metric = make_kpi_attribute(db_session)
+    a, b = _functions(db_session, 2)
+    set_metric_functions(db_session, metric, [a.id, b.id], owner_ids=[a.id])
+    set_metric_functions(db_session, metric, [a.id, b.id], owner_ids=[b.id])
+    assert metric_owners(db_session, metric.id) == {b.id}
+
+    set_metric_functions(db_session, metric, [a.id, b.id])
+    assert metric_owners(db_session, metric.id) == set()
 
 
 def test_duplicate_link_is_rejected_by_the_database(db_session: Session) -> None:

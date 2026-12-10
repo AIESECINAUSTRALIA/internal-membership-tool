@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.attribute import (
+    Attribute,
     AttributeAppliesTo,
     AttributeDataType,
     AttributeEntityType,
@@ -299,3 +300,15 @@ def test_retired_required_attribute_can_still_be_cleared(db_session: Session) ->
         raw_value=None,
         recorded_by_membership_id=recorder_id,
     )
+
+
+def test_attribute_description_is_optional(db_session: Session) -> None:
+    """`description` says what counts, for whoever records the metric (task 1.6)."""
+    described = make_kpi_attribute(db_session, key="test_described", label="Described")
+    described.description = "x"
+    plain = make_kpi_attribute(db_session, key="test_plain", label="Plain")
+    db_session.flush()
+    db_session.expire_all()
+
+    assert db_session.get(Attribute, described.id).description == "x"  # type: ignore[union-attr]
+    assert db_session.get(Attribute, plain.id).description is None  # type: ignore[union-attr]

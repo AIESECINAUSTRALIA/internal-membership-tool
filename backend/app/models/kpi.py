@@ -21,7 +21,18 @@ record in the same window) — it's enforced by convention and by
 import enum
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Date, DateTime, Enum, ForeignKey, Index, Integer, Numeric, Text
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    Text,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -116,6 +127,21 @@ class FunctionMetric(Base):
     3. A membership with no function (a president) -> only KPIs with no rows here
        and `attribute.function_id` NULL.
 
+    **Owners** (`owner`, MVP task 1.6). Some numbers are produced by one role and
+    only looked at by others: marketing produces EOIs, which oGX also watches;
+    exchange produces OPENs onward, which marketing also watches. The goal sheet
+    lists such a number under both portfolios, but only the producing role's goal
+    should count. `owner` marks the links of that role. Because LCs name roles
+    differently, the owner is flagged on **every naming variant** of the role
+    (bnm, mac, mkt, events, pm, dm for marketing; ogx, ogv for exchange), and in an
+    LC the owner is whichever of them it has. Ownership affects goals only: the
+    goal import (task 1.8) loads the owner's row, and the goals API (task 3.4) lets
+    only an owner set a function-level goal. Non-owners still see the metric.
+
+    Shared lead measures (`ec_sat` across the exchange functions, the marketing
+    metrics) have **no owner**: each function tracks its own members' work and sets
+    its own goals for it.
+
     No cascades: deleting a function or KPI that is still linked fails instead of
     quietly dropping the link. `set_metric_functions` is the write path.
     """
@@ -125,3 +151,5 @@ class FunctionMetric(Base):
 
     function_id: Mapped[int] = mapped_column(ForeignKey("function.id"), primary_key=True)
     attribute_id: Mapped[int] = mapped_column(ForeignKey("attribute.id"), primary_key=True)
+    # True on the links of the role that owns the number (see above).
+    owner: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

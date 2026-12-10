@@ -25,6 +25,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -106,6 +107,9 @@ class Attribute(Base):
         )
     )
     unit: Mapped[str | None] = mapped_column(String, nullable=True)
+    # "What counts": one or two sentences shown to whoever records the metric, so
+    # everyone counts the same thing (e.g. what an exchange chat is). Optional.
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     # List of allowed strings when data_type = ENUM, e.g. ["XS", "S", "M", "L"].
     enum_options: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     # Applied on write by app/repositories/attribute.py::validate_and_coerce —

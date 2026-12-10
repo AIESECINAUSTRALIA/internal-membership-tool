@@ -245,16 +245,29 @@ def metrics_for_function(session: Session, function_id: int | None) -> Sequence[
 
 
 def set_metric_functions(
-    session: Session, attribute: Attribute, function_ids: Collection[int]
+    session: Session,
+    attribute: Attribute,
+    function_ids: Collection[int],
+    *,
+    owner_ids: Collection[int] = (),
 ) -> None:
     """Make `attribute` used by exactly these functions, replacing any links it
     had. An empty collection removes every link, so the older
-    `attribute.function_id` rule applies again. The write path for
+    `attribute.function_id` rule applies again.
+
+    `owner_ids` are the linked functions that own the number (see `FunctionMetric`):
+    the naming variants of the role that produces it. They must be among
+    `function_ids`. Leave it empty for a metric with no owner. The write path for
     `function_metric`; the metric seed (task 1.6) uses it."""
     if attribute.applies_to != AttributeAppliesTo.KPI:
         raise AttributeValidationError(f"{attribute.key} is not a KPI attribute")
 
     wanted = set(function_ids)
+    owners = set(owner_ids)
+    if not owners <= wanted:
+        raise AttributeValidationError(
+            f"An owner must also be linked: {sorted(owners - wanted)} isn't in the links"
+        )
     known = set(session.execute(select(Function.id).where(Function.id.in_(wanted))).scalars())
     missing = wanted - known
     if missing:
@@ -262,8 +275,23 @@ def set_metric_functions(
 
     session.execute(delete(FunctionMetric).where(FunctionMetric.attribute_id == attribute.id))
     for function_id in sorted(wanted):
-        session.add(FunctionMetric(function_id=function_id, attribute_id=attribute.id))
+        session.add(
+            FunctionMetric(
+                function_id=function_id,
+                attribute_id=attribute.id,
+                owner=function_id in owners,
+            )
+        )
     session.flush()
+
+
+def metric_owners(session: Session, attribute_id: int) -> set[int]:
+    """The ids of the functions that own this metric, or an empty set when it has
+    no owner. Used by the goal import (1.8) and the goals API (3.4)."""
+    stmt = select(FunctionMetric.function_id).where(
+        FunctionMetric.attribute_id == attribute_id, FunctionMetric.owner.is_(True)
+    )
+    return set(session.execute(stmt).scalars())
 
 
 # ---------------------------------------------------------------------------

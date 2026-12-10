@@ -24,9 +24,10 @@ migrate: ## Apply migrations
 migration: ## Create a migration: make migration name="add foo"
 	$(DC) run --rm backend uv run alembic revision --autogenerate -m "$(name)"
 
-seed: ## Load placeholder lookup + attribute/KPI data
+seed: ## Load lookups, placeholder custom fields and the metric catalog
 	$(DC) run --rm backend uv run python -m app.seeds.seed_lookups
 	$(DC) run --rm backend uv run python -m app.seeds.seed_attributes
+	$(DC) run --rm backend uv run python -m app.seeds.seed_metrics
 
 test: test-backend test-frontend ## Run all tests
 

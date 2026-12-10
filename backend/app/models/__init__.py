@@ -6,4 +6,13 @@ anything else that builds a schema from the metadata. As tables from later
 tickets (`permission`) grow real models, import them here too.
 """
 
-from app.models import attribute, kpi, membership, org, person, privacy, user_session  # noqa: F401
+from app.models import (  # noqa: F401
+    attribute,
+    kpi,
+    membership,
+    org,
+    person,
+    privacy,
+    reporting,
+    user_session,
+)

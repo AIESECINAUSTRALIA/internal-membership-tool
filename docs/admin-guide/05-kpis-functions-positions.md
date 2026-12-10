@@ -150,8 +150,14 @@ What doesn't change: everyone who already has it keeps it, and so do teams and K
 
 ## KPIs
 
-Not written yet. KPIs are managed on the **Metrics & custom fields** screen; this part of
-the guide will cover adding and retiring them.
+Not fully written yet. KPIs are managed on the **Metrics & custom fields** screen; this part
+of the guide will cover adding and retiring them.
+
+The starting list of KPIs comes with the app, so a new database already has them. Some
+KPIs show as **inactive** on purpose: they're filled in automatically (EXPA numbers, whose
+keys start with `expa_`) or come from the monthly SONA (revenue, contracts, NPS, HR size).
+**Don't reactivate those**, or people will start typing in numbers that should come from
+somewhere else.
 
 ## If something goes wrong
 

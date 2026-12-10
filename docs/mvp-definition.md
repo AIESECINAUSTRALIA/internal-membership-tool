@@ -16,7 +16,7 @@ Places marked **DECIDE** still need an answer before that part is built.
 
 | # | Question | Answer (2026-12-07) |
 |---|---|---|
-| D1 | KPI list per function, and its period | **Tech Lead fills in the metrics template** (`.claude/template_metrics.md`, kept locally; task 1.6 turns it into `backend/app/seeds/seed_metrics.py`, the shared source). Until then the placeholder catalog stays. |
+| D1 | KPI list per function, and its period | **Tech Lead fills in the metrics template** (`.claude/template_metrics.md`, kept locally; task 1.6 turns it into `backend/app/seeds/seed_metrics.py`, the shared source). **Done 2026-12-09:** the template was filled in and its questions answered; the catalog is seeded (task 1.6). |
 | D2 | What "existing data" is | **An existing sheet**, exported to the CSV format in part 2. |
 | D3 | Real or demo member data | **Demo data first.** Real data only if time is left, and only on the demo host, never in the repo or on a laptop's dev DB. The DEV-86 gate assumed Cloud SQL, so restate it for the chosen host before loading real people. EXPA exchange numbers are aggregates and are real from day one. |
 | D4 | EXPA environment | **Production.** Client id and secret (sign-in) and a dev token (reading data) both go in `.env`. See part 3, "Credentials". |
@@ -61,10 +61,12 @@ above or below 100% it is.
 **Derived ratios:** conversions such as SU→OPEN %, OPEN→APP %, APP→ACC %, LeadGen→Meeting %
 and APD per member. These are calculated, never typed in.
 
-**Weeks are tied to the month, not ISO weeks.** A week never crosses a month boundary
-(e.g. Jan W1 = 1–11, Feb W1 = 1–8, Apr has W5 = 27–30). The schedule is the "Data
-Cleaning" tab and the script's `WEEK_SCHEDULE`. The demo uses the same calendar, or the
-numbers won't match.
+**The sheet's weeks are tied to the month, not ISO weeks.** A week never crosses a month
+boundary (e.g. Jan W1 = 1–11, Feb W1 = 1–8, Apr has W5 = 27–30). The schedule is the "Data
+Cleaning" tab and the script's `WEEK_SCHEDULE`. **We don't copy it** (Tech Lead,
+2026-12-10): our weeks run Monday to Sunday (item 2 below), so weekly numbers won't line
+up with the sheet's. The sheet's weeks also follow no fixed rule (27–30 April is its own
+week, 28–31 December is merged), so they couldn't be calculated anyway.
 
 **EXPA automation (Apps Script):**
 - Weekly: one `performance_v3` call on office 1591 per week. It reads `doc_count` for
@@ -86,15 +88,21 @@ written straight into the script.
 ### What this changes in the demo
 
 Decided by the Tech Lead on 2026-12-08: items 1–6 as written. For the metric list, shared
-metrics are stored once, Event NPS is left out of the demo, the labels are fixed and Home
-defaults are set (the metrics template, see D1).
+metrics are stored once, the labels are fixed and Home defaults are set (the metrics
+template, see D1). **Changed 2026-12-09: Event NPS is in the demo** (averaged, never
+summed).
 
-1. **Goals and GvA are in the demo.** Without them it looks weaker than the sheet. Add a
-   `kpi_goal` table (LC × metric × month → value). Goals come from the seed (demo) or the
-   "LC Goals" tab (real), with no goal-editing screen yet. GvA, GAP and Productivity Score
-   are calculated in queries.
-2. **A `reporting_week` table** seeded with the 2026 calendar above. Tracking enters
-   values per reporting week. Months and years roll up from weeks.
+1. **Goals and GvA are in the demo, at every level** (LC, function, team, member). Without
+   them it looks weaker than the sheet. LC goals come from MC's goal sheets; VPs and TLs set
+   function, team and member goals in the app. GvA, GAP and Productivity Score are
+   calculated in queries. **Design: section 11.**
+2. **Weeks run Monday to Sunday** (Tech Lead, 2026-12-10; this replaced a `reporting_week`
+   table copying the sheet's calendar). Weeks are calculated (`app/core/weeks.py`), so
+   there is no calendar to keep up to date. Tracking enters values per week, and the week
+   view scrolls week by week. Months and years roll up from weeks: **a week that crosses a
+   month is split by days** (Mon 28 Dec – Sun 3 Jan: 4/7 to December, 3/7 to January).
+   Averages are weighted by those days; "latest" metrics use the latest week touching the
+   month.
 3. **Each metric stores how to combine values**: `sum` (counts), `average` (NPS, process
    time, ratings) or `latest` (cash at bank, HR size). This fixes the sheet's
    year-to-date bug.
@@ -113,7 +121,7 @@ defaults are set (the metrics template, see D1).
    numbers. **Design: section 9.** In short, a SONA number question linked to a metric
    writes that LC's monthly value when the form is submitted.
 8. **Post-demo:** the rest of the LC-level performance metrics, the full SONA report
-   output, a goal-editing screen, importing the sheet's history.
+   output, importing the sheet's history, pulling goals straight from Google Sheets.
 
 ---
 
@@ -156,7 +164,7 @@ people and memberships one at a time.
 2. **Demo catalog:** the KPIs from D1 as `attribute` rows, plus a `home_chart_default`
    per function.
 3. **Demo seed script** (`make seed-demo`, idempotent): every Australian LC and the MC,
-   with state and EXPA office id. Terms 26.1 / 26.2. **MU in full** (LCP, an LCVP per main
+   with state and EXPA office id. LC terms 26.1 / 26.2 / 27.1 and the MC term 2026/27. **MU in full** (LCP, an LCVP per main
    function, 2–3 teams per function, about 40 members). The other LCs light (5–10 members
    each, fewer metrics). An MC team (MCP, MCVPs). About 80–100 fictional people in total with `@aiesec.net`-style addresses that can't
    receive mail, memberships across positions and functions, and KPI records spread
@@ -284,7 +292,7 @@ Monash `610`, UTS `2852`, UWA `671`, Murdoch `3909`. EXPA also has an office cal
 
 **To build** (synced, not live: section 0A item 5):
 - `lc.expa_office_id` (nullable, add-only migration), filled in for every LC by the seed.
-- `make expa-sync`: for each reporting week, one `performance_v3` call on office 1591,
+- `make expa-sync`: for each Monday–Sunday week, one `performance_v3` call on office 1591,
   storing every LC's GV/GTa/GTe stage counts (applications and unique people), opens
   and broken counts. Monthly `conversion_v2` process times per LC. Stored in an
   aggregate-only table. Re-running overwrites, never duplicates. A bad EXPA response
@@ -364,9 +372,9 @@ for their own function. A leader can do the same for people below them.
 `TrackingPage.tsx` has the "My tracking" / "Track someone" layout with empty tables.
 
 **Demo behaviour:**
-- **Period:** productivity metrics are weekly. The form picks a **reporting week** from
-  `reporting_week` (the sheet's month-bound calendar, section 0A), not free dates. A
-  record's `period_start`/`period_end` are that week's dates. "Per event" metrics are
+- **Period:** productivity metrics are weekly. The form picks a **Monday–Sunday week**
+  (section 0A item 2) and scrolls to other weeks, not free dates. A record's
+  `period_start`/`period_end` are that week's Monday and Sunday. "Per event" metrics are
   entered as a count for the week.
 - **My tracking:** function switcher (if more than one function) → one row per KPI for
   the chosen period → enter or edit values → save. Below it, a history table (period,
@@ -508,8 +516,8 @@ sheet does today:
 
 | The sheet does | This tool | When |
 |---|---|---|
-| Weekly productivity per LC × function | Tracking per member, rolled up per LC per reporting week | Demo |
-| Goals per LC × metric × month ("LC Goals") | `kpi_goal`, loaded by seed | Demo. **LCs submitting their own goals: v1** |
+| Weekly productivity per LC × function | Tracking per member, rolled up per LC per week (Mon–Sun) | Demo |
+| Goals per LC × metric × month ("LC Goals") | `kpi_goal`: LC goals imported from MC's goal sheet (`make import-goals`); function, team and member goals set in the app (section 11) | Demo. **Direct Google Sheets sync: v1** |
 | G / A / GvA / GAP, Productivity Score | Calculated in queries | Demo |
 | oGV funnel from EXPA (weekly) + process times (monthly) | `make expa-sync` | Demo (on demand). **Scheduled sync: v1** |
 | Conversion % (SU→OPEN, LeadGen→Meeting…), APD per member | Calculated in queries. Per member uses real headcount from memberships | Demo for oGV. **Rest: v1** |
@@ -517,6 +525,73 @@ sheet does today:
 | MC SONA Output | SONA compiled view | Demo (read-only). **Question writing: v1** |
 | GV sign-ups ("SU Data", BnM # GV SU) | EXPA. Sign-ups aren't in `performance_v3`, so another query is needed | **v1**, after exploring |
 | TM data | Not defined in the sheet either | Later |
+
+---
+
+## 11. Goals and terms
+
+Decided by the Tech Lead, 2026-12-09.
+
+**Terms (reporting periods).** Two a year: **`.1` runs 1 Dec – 31 May, `.2` runs 1 Jun –
+30 Nov**, named after the year they mostly fall in (Dec 2025 – May 2026 = **26.1**, Jun –
+Nov 2026 = **26.2**, Dec 2026 – May 2027 = **27.1**). They change only by a motion at
+legislation, so they're **data** in the `term` table, never code. **MC terms are different:
+1 August – 31 July** (Tech Lead, 2026-12-10), also rows in `term`. A Monday–Sunday week
+can cross a term or month boundary; a record belongs to the membership it was entered
+against, and monthly figures split the week by days (section 0A item 2).
+
+**Where goals come from.**
+- **LAG (performance) goals, and some LEAD goals, are set by MC** in Google Sheets (the
+  "LC Goals" layout: one goal per LC × metric × month). They're LC-level targets, **not
+  personal data**, so the demo uses the real ones. `make import-goals` reads a CSV export
+  (git-ignored) and maps each sheet metric name to a metric key. Names it doesn't know are
+  reported, never guessed. The sheet's "PR" block is **ER**.
+- **LEAD (productivity) goals are set inside the LC**: a VP for their function, a TL or VP
+  for a team or a member. They do this in the app.
+
+**Levels.** A goal always belongs to an LC, and can narrow to a function, a team or one
+member. Stored **per month** at every level; a weekly goal ("10 a week") is converted when
+it's entered: × (days in the month ÷ 7), and only for `sum` metrics.
+
+**A member goal must fall inside the membership** (Tech Lead, 2026-12-10): its month must
+overlap the membership's dates (a membership ending 15 November can have a November goal,
+not a December one). A team or member goal also needs a metric their function uses, the
+same as a function goal. `set_goal` refuses both.
+
+**Which goal a view compares against:**
+1. A goal **set at that level** wins. A VP's overarching 500 is what the function view
+   shows, even if the member goals add up to more.
+2. Otherwise, the **sum of the goals one level down**: 10 members × 100 lead gens = a
+   function goal of 1,000.
+3. Nothing at any level: actuals only, no goal.
+
+So a member sees their own goal, a TL their team's, a VP the function's, and the LC or MC
+view the LC's. Each view is consistent within itself, even where levels disagree on
+purpose.
+
+**Who may set goals:** the same rule as recording for someone (spec §3.4): a person can
+set goals for people and teams below their rank in their scope. A VP sets their function's
+goal; MC's LC goals arrive through the import. Members don't set their own goals.
+
+**Also seen in the "LC Goals" tab, for task 1.6:** goals exist for EXPA numbers (oGV opens
+→ completes, process times), so those stages need metric rows that goals can point at.
+Some goals are calculated (% EOI→Open, APD per member, P/L, retention): post-demo, except
+the oGV conversion rates. Metrics with MC goals but missing from the template (e.g. BnM
+GV sign-ups, now called **EOIs**, events, social media posts, Instagram followers; BD new
+contracts, revenue, NPS) are added in 1.6 where they have goals.
+
+**Owned numbers (Tech Lead, 2026-12-09).** When two portfolios have a goal for the same
+number (oGV "# OPENs" and BnM "# GV Opens"), one role owns it and the other only
+references it. Marketing (any naming variant) owns EOIs; exchange (oGX, or the product
+function) owns OPENs onward. Only the owner's goals count: the import (1.8) loads the
+owner's row, and only an owner function may set a function goal (3.4). Stored as
+`function_metric.owner` (`docs/data-model.md`).
+
+**Goals for `average` and `latest` metrics (for 3.4 and 5.1).** For Event NPS, partner
+NPS, Instagram followers and HR size, "the sum one level down" and "× the reporting
+weeks in the month" don't apply. 5.1 combines lower-level goals with the metric's own
+aggregation (an average of NPS goals, not a sum), and 3.4 converts a weekly goal to a
+monthly one only for `sum` metrics.
 
 ---
 
@@ -528,7 +603,8 @@ These are in the spec's MVP but not in this demo. They are cut, not dropped:
   (`app/core/permissions.py`) for the demo.
 - Report generator, NAMs / MTR. (SONA is in, section 9.)
 - CSV import UI, sheet importer, team grid entry.
-- Editing which functions see a metric, and goals, in the Admin console (seeded only).
+- Editing which functions see a metric, and a metric's aggregation, in the Admin console
+  (seeded only). MC entering LC goals in the app (they come from the goal sheet import).
 - First/last name split, removal of `personal_email` / `phone` columns.
 - Level-match DB trigger (spec §3.6). The application check stays.
 - Deployment and hosting.
@@ -546,20 +622,32 @@ tested locally against the real backend.
 |---|---|---|---|
 | 0 | EXPA explored, metric list filled in, existing tool read | 1 (done) | 1 |
 | L | Local dev sign-in as a seeded person (build plan L) | 1 (done) | 2 |
-| 1 | Schema: `function_metric`, metric aggregation, `reporting_week`, `kpi_goal`, `lc.expa_office_id`. Seed alignment, real metric catalog, MU/MC demo seed with goals | 6 | 8 |
-| 2 | Membership fixes: only what the demo clicks (part 5) | 1.5 | 9.5 |
-| 3 | Tracking per reporting week, no team grid (part 6) | 4 | 13.5 |
-| 4 | `make expa-sync` + exchange funnel (part 3) | 3 | 16.5 |
-| 5 | Data page: GvA tables like the sheet (productivity + oGV performance), date range, MC/LC. Simple chart, no builder (part 7) | 4.5 | 21 |
-| 6 | SONA: question/submission/answer tables, seeded questions, monthly form with that month's data, submit, MC compiled view, 2–3 linked number questions (section 9) | 6 | 27 |
-| 7 | Home: GvA tiles + the existing chart (part 4) | 1 | 28 |
-| 8 | EXPA sign-in live test + Settings check (parts 1, 8) | 1 | 29 |
-| 9 | Full click-through rehearsal, fixes | 1.5 | 30.5 |
+| 1 | Schema: `function_metric`, metric aggregation, weeks (Mon–Sun, calculated), `kpi_goal` with levels, `lc.expa_office_id`. Seed alignment, real metric catalog, MU/MC demo seed, **goal import** | 7.75 | 9.75 |
+| 2 | Membership fixes: only what the demo clicks (part 5) | 1.5 | 11.25 |
+| 3 | Tracking per week (Mon–Sun), no team grid (part 6), **plus setting goals for function, team and member (section 11)** | 6 | 17.25 |
+| 4 | `make expa-sync` + exchange funnel (part 3) | 3 | 20.25 |
+| 5 | Data page: GvA tables like the sheet (productivity + oGV performance), **goal levels**, date range, MC/LC. Simple chart, no builder (part 7) | 5 | 25.25 |
+| 6 | SONA: question/submission/answer tables, seeded questions, monthly form with that month's data, submit, MC compiled view, 2–3 linked number questions (section 9) | 6 | 31.25 |
+| 7 | Home: GvA tiles + the existing chart (part 4) | 1 | 32.25 |
+| 8 | EXPA sign-in live test + Settings check (parts 1, 8) | 1 | 33.25 |
+| 9 | Full click-through rehearsal, fixes | 1.5 | 34.75 |
 
-Steps 0 (exploring, 1 h) and L (dev sign-in, 1 h) are done, 2026-12-09: 28.5 h left. The sheet importer (real productivity history) moves to
-post-demo, so the demo's real data is the EXPA numbers. **The plan is 0.5 h over and has
-no slack.** If a step overruns, cut from: the Home exchange snapshot, then the Home
-tiles, then the SONA MC view (show one LC's submission instead), then the Data page chart.
+Steps 0 (exploring, 1 h) and L (dev sign-in, 1 h) are done, 2026-12-09. The sheet
+importer (real productivity history) moves to post-demo, so the demo's real data is the
+EXPA numbers and MC's goals.
+
+**Goals at every level were added on 2026-12-09 (+3.75 h), and the metric catalog grew
+(+0.5 h, metric descriptions and owners). The plan is now 4.75 h over the 30 h budget.** **Decided (Tech Lead, 2026-12-09): keep everything for now.** If time
+runs short, cut in this order:
+
+| Cut | Saves | What the demo loses |
+|---|---|---|
+| Home exchange snapshot | (inside step 7) | A small extra on Home |
+| Merge 3.3 "Track someone" into 3.4 "Set goals" (one person picker, one page) | 0.5 h | Nothing visible |
+| Home GvA tiles (keep the chart) | 0.5 h | The at-a-glance numbers on Home |
+| Data page chart (keep the tables) | 1 h | A trend line; the tables show the same numbers |
+| SONA MC compiled view (show one LC's submission instead) | 1 h | The MC-wide SONA read-out |
+| SONA trimmed to the form only (no linked numbers) | 1.5 h | SONA feeding LC-level numbers into GvA |
 
 Each step is one branch and PR (`feat/DEV-XX_...`), with `make lint` and `make test`
 green before merging.
@@ -622,7 +710,7 @@ TL and an MCVP to test anything.
 
 ---
 
-### Step 1: foundation (6 h)
+### Step 1: foundation (7.75 h)
 
 - [x] **1.1 Seed alignment** (1 h). **Done 2026-12-09** (now part of migration `0001_initial_schema` after the
   squash; details in `docs/data-model.md`, "Seed data").
@@ -647,41 +735,60 @@ TL and an MCVP to test anything.
   - Rollups respect `aggregation`: `sum_by_function` and the home chart use it.
   - Done when: tests show one metric visible to two functions, an `average` metric not
     summed, and `record_kpi` refusing a metric not linked to the membership's function.
-- [ ] **1.3 `reporting_week`** (0.5 h)
-  - Table `reporting_week (id, year, month, week_no, start_date, end_date)`, unique and
-    non-overlapping. Migration seeds 2026 from the Apps Script's `WEEK_SCHEDULE`.
-  - Repository: `week_containing(date)`, `weeks_between(start, end)`.
-  - Done when: tests show every 2026 day falls in exactly one week. The doc notes that
-    **2027's calendar must be added before 1 Jan 2027**, as data, in the Admin console
-    later.
-- [ ] **1.4 `kpi_goal`** (0.5 h)
-  - Table `kpi_goal (lc_id, attribute_id, month (first day of month), value)`, unique on
-    the first three. Repository: `goals_for(lc_ids, attribute_ids, start, end)`.
+- [x] **1.3 Weeks** (0.5 h). **Done 2026-12-09, revised 2026-12-10**: weeks run Monday to
+  Sunday and are calculated in `app/core/weeks.py` (`week_of`, `weeks_between`, `Week.label`,
+  `next`/`previous`), with no table. The first version was a `reporting_week` table copying
+  the sheet's month-bound calendar; it was never committed. Details: `docs/data-model.md`,
+  "Weeks".
+- [x] **1.4 `kpi_goal` with levels** (0.75 h). **Done 2026-12-09** (migration `0003`;
+  `docs/data-model.md`, "`kpi_goal`"). `set_goal` accepts inactive metrics (EXPA, SONA).
+  - Table `kpi_goal (lc_id, function_id?, team_id?, membership_id?, attribute_id, month
+    (first day of month), value)`: one goal per level × metric × month (section 11).
+    Repository: `set_goal`, `goals_for`.
   - Done when: tested, and documented in `docs/data-model.md`.
-- [ ] **1.5 `lc.expa_office_id` and `lc.short_code`** (0.25 h)
+- [x] **1.5 `lc.expa_office_id` and `lc.short_code`** (0.25 h). **Done 2026-12-09**
+  (migration `0003`).
   - Nullable, unique. `short_code` is the sheet's names (USYD, UNSW, UTS, MQ, MU, MON,
     RMIT, UWA, MUR), used in tables and the CSV format.
-- [ ] **1.6 Real metric catalog** (0.75 h)
+- [x] **1.6 Real metric catalog** (1.25 h, was 0.75). **Done 2026-12-09** (migration
+  `0004` for `attribute.description` and `function_metric.owner`; details in
+  `docs/data-model.md`, "Seed data" and "`function_metric`").
+  - Added from the goal sheet: EOIs, oGV OPENs through completes and process times
+    (inactive, owned), events run, Instagram followers, BD/ER contracts, MoUs, revenue
+    and partner/delegate NPS. Left post-demo: the derived rows (% rates, per-member
+    ratios, P/L), the MX funnel and other TM rows, FnG rows other than total revenue.
+  - Answers (Tech Lead, 2026-12-09): `ec_booked`/`ec_sat` are exchange chats (the
+    sheet's "CC"); `posts_created` is the lead measure for making posts, for the six
+    marketing variants only; BD and ER never share metrics.
   - `backend/app/seeds/seed_metrics.py`: the metrics from the metrics template (D1) as
     Python data, each linked to its functions, plus Home defaults. Deactivate the
-    placeholder KPIs from `seed_attributes.py`. Event NPS: seeded, `average`, inactive.
+    placeholder KPIs from `seed_attributes.py`. Event NPS: seeded, `average`, **active**.
   - LC-level performance metrics for SONA (section 9), seeded inactive in Tracking because
     they come from SONA: `total_revenue` (sum), `hr_size` (latest), `new_contracts` (sum).
   - Done when: `make seed` loads the catalog, and the oGV function shows 5 metrics.
 - [ ] **1.7 Demo seed** (2 h)
   - `make seed-demo`, refusing to run unless the DB has no demo data (`--reset` wipes demo
     rows only, by a marker). Everything goes through repository functions.
-  - LCs from section 3 with state, office ID and short code. MC. Terms 26.1 and 26.2.
+  - LCs from section 3 with state, office ID and short code. MC. LC terms 26.1 (1 Dec 2025 –
+    31 May 2026), 26.2 (1 Jun – 30 Nov 2026) and 27.1 (1 Dec 2026 – 31 May 2027, the term
+    running at the showcase); the MC term 2026/27 (1 Aug 2026 – 31 Jul 2027; MC terms run
+    August to July). Section 11.
   - **MU:** LCP, LCVPs for oGV, oGTa, BnM, BD, ER, FnG, TM; 2–3 teams per exchange and
     marketing function, about 40 members. **Other LCs:** 5–10 members each. **MC:** MCP and
     MCVPs.
   - Weekly `kpi_record` values from Jan 2026 to last week, with a believable trend and some
-    weeks missing. Monthly `kpi_goal` for every LC × active metric, a little above the
-    typical actual.
+    weeks missing. **Member, team and function goals** for MU's lead measures (a little above
+    the typical actual), so the levels in section 11 show. LC goals come from 1.8.
   - Presenters: emails from a git-ignored `backend/app/seeds/presenters.local.csv` get
     memberships (e.g. MU LCP + an MC position), so EXPA sign-in works for them.
   - Done when: `make seed-demo` runs on a fresh DB in under a minute, and dev-login as MU's
     oGV LCVP shows data.
+- [ ] **1.8 `make import-goals`** (1 h)
+  - Reads a CSV export of MC's goal sheet ("LC Goals" layout: portfolio, metric, then one
+    column per LC × month). A git-ignored mapping from sheet metric names to metric keys
+    (PR → ER). Upserts LC-level goals with `set_goal`. Prints what it loaded and every name
+    it couldn't map. Never guesses.
+  - Done when: tested on a small hand-made CSV, and the real export loads MU's oGV goals.
 
 ---
 
@@ -699,13 +806,13 @@ TL and an MCVP to test anything.
 
 ---
 
-### Step 3: tracking (4 h)
+### Step 3: tracking and goal setting (6 h)
 
 - [ ] **3.1 Tracking API** (1.5 h)
-  - `GET /api/v1/tracking/{membership_id}?week_id=` returns the linked metrics with that
+  - `GET /api/v1/tracking/{membership_id}?week=<any date in the week>` returns the linked metrics with that
     week's values. `GET …/history?start=&end=` returns rows of week, metric, value and
     recorded by.
-  - `PUT /api/v1/tracking/{membership_id}` takes `{week_id, values: {metric_key: number|null}}`.
+  - `PUT /api/v1/tracking/{membership_id}` takes `{week: <the week's Monday>, values: {metric_key: number|null}}`.
     It upserts one row per metric for that week (null clears), with `source = self` or
     `leader`, all in one transaction, audit-logged with keys only.
   - Permission: own membership, or the matrix grant plus the rank check (§3.4), reusing
@@ -713,18 +820,33 @@ TL and an MCVP to test anything.
   - Done when: tests cover own, leader-on-lower-rank, refused equal rank, refused other LC,
     and that a second save updates rather than duplicates.
 - [ ] **3.2 My tracking UI** (1.5 h)
-  - `TrackingPage.tsx`: function switcher, week picker (defaults to last completed week),
+  - `TrackingPage.tsx`: function switcher, week picker (Monday–Sunday weeks, scrolls back and forward, defaults to last completed week),
     one number field per metric, Save, then a history table below.
 - [ ] **3.3 Track someone UI** (1 h)
   - Pick a person (the existing search), then the same form for their membership. Saved as
     `leader`.
+- [ ] **3.4 Goals API** (1 h)
+  - `GET /api/v1/goals?level=&id=&start=&end=` and `PUT /api/v1/goals` (level, target,
+    metric, month, value, or a weekly value converted to monthly: × days in the month ÷ 7,
+    `sum` metrics only). **Also here, from the schema review (2026-12-10):** an atomic upsert
+    (`ON CONFLICT DO UPDATE` on `uq_kpi_goal_level_metric_month`) so two saves at once don't
+    fail; a range check on `value` (it's `Numeric(12, 2)`) with a clear error; indexes on
+    `kpi_goal`'s foreign keys. Who may set what:
+    section 11. Audit-logged.
+  - Done when: tests cover VP sets function goal, TL sets team and member goals, refused for
+    a peer or another LC, and a member can't set their own.
+- [ ] **3.5 Set goals UI** (1 h)
+  - On Tracking: "Set goals" for a function, team or member below you (the same person
+    picker as 3.3), with a per-month or per-week input. "My tracking" shows the member's own
+    goal next to each metric.
 
 ---
 
 ### Step 4: EXPA sync (3 h)
 
 - [ ] **4.1 Sync table and client** (1.5 h)
-  - Table `expa_count (lc_id, reporting_week_id, product, stage, applications, people)` and
+  - Table `expa_count (lc_id, week_start, product, stage, applications, people)` (`week_start`
+    is the week's Monday) and
     `expa_process_time (lc_id, month, metric, days)`. Aggregates only.
   - `app/services/expa_analytics.py`: the `performance_v3` call (unwrapping `response`),
     and the `conversion_v2` call. The token comes from settings and never appears in logs
@@ -732,18 +854,21 @@ TL and an MCVP to test anything.
   - Done when: tests run against a stubbed response copied from the real shape (counts
     only).
 - [ ] **4.2 `make expa-sync`** (0.75 h)
-  - Weeks from `reporting_week` up to last week (`--from`/`--to` to backfill). Upserts.
+  - Monday–Sunday weeks (`weeks_between`) up to last week (`--from`/`--to` to backfill). Upserts.
     Prints a summary, e.g. "52 weeks, 9 LCs, 0 errors".
 - [ ] **4.3 Exchange read API** (0.75 h)
   - `GET /api/v1/exchange/summary?start=&end=`, scoped. Also `docs/exchange-data.md`.
 
 ---
 
-### Step 5: Data page (4.5 h)
+### Step 5: Data page (5 h)
 
-- [ ] **5.1 GvA query** (2 h)
+- [ ] **5.1 GvA query** (2.5 h)
   - `app/repositories/analytics.py`: actuals per metric for a scope and range, combined by
-    `aggregation`. Goals for the range, prorated. GvA, GAP and Productivity Score. One
+    `aggregation`, **splitting a week that crosses the range's or a month's edge by days**
+    (section 0A item 2). Goals for the range, prorated, **picked by the level rule in section 11**
+    (set at this level, else the sum one level down, else none). GvA, GAP and Productivity
+    Score. One
     function serves productivity (`kpi_record`), EXPA (`expa_count`) and SONA-linked
     values, so the page has one shape.
   - `POST /api/v1/analytics/gva {lc_id|null, start, end, group_by}`. `lc_id = null` means
@@ -792,7 +917,8 @@ TL and an MCVP to test anything.
 
 ### Step 7: Home (1 h)
 
-- [ ] **7.1** `HomePage.tsx`: GvA tiles for this month (5.1) and the existing home chart.
+- [ ] **7.1** `HomePage.tsx`: GvA tiles for this month (5.1) and the existing home chart
+  (its monthly totals split weeks that cross a month by days, as 5.1 does).
   Then the exchange snapshot if time is left.
 
 ---
@@ -827,7 +953,5 @@ TL and an MCVP to test anything.
 | What | From | Blocks |
 |---|---|---|
 | Real SONA questions (network, per function, LCP) | OD / MCVPs | 6.2 (placeholders until then) |
-| Answers to the questions in the metrics template (D1) | Tech Lead | 1.6 labels only |
 | Invalidating the tokens in the Apps Script | Tech Lead | Nothing, but do it now |
 | Demo host and its https callback on the EXPA app | Tech Lead | 8.1 |
-| 2027 reporting-week calendar | MC (FnG/OD?) | Nothing before 1 Jan 2027 |
