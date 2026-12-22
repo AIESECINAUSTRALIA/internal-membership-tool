@@ -703,6 +703,48 @@ through completes, process times, revenue and contracts. The metric catalog (tas
 them. Where two portfolios list the same number, only the owning role's goal counts
 (`function_metric.owner`, above).
 
+### Importing MC's goals (`make import-goals`, MVP task 1.8)
+
+MC sets every LC's monthly goals in a Google Sheet. `make import-goals year=2026`
+reads a CSV export of its "LC Goals" tab (`backend/app/seeds/goals.local.csv`,
+git-ignored and kept out of images: it is real MC data) and saves **LC-level** goals
+(no function, team or member) through `set_goal`. Code: `app/seeds/goal_sheet.py`
+(reading, no database) and `app/seeds/import_goals.py` (saving). How to run it:
+`docs/local-development.md`, "Loading MC's goals".
+
+- **Layout.** Row "PORTFOLIO, METRIC" is the header. Above it, each LC's short code
+  starts a 13-column block: an empty column, then JAN to DEC. The months have no year,
+  so the command is told which. If the layout changes, the import stops and names the
+  column. It never shifts goals into another month.
+- **The name map** (`app/seeds/goal_sheet_names.csv`, committed: labels and keys only)
+  says which metric each sheet row is: `portfolio, sheet_metric, function_key,
+  metric_key`. Matching ignores case and extra spaces, nothing else. An empty
+  `metric_key` means "known, not imported on purpose" (percentages, per-member ratios,
+  MX and finance rows we have no metric for yet). A row not in the map is listed as
+  "Not recognised", never guessed. When MC adds a row, add a line to the map.
+- **The map is checked first.** An unknown function or metric, a metric the portfolio
+  can't use, or two rows that would both load one metric stops the import before
+  anything is written.
+- **Only the owner's row is loaded.** For an owned metric (oGV "# OPENs" and BnM
+  "# GV Opens" are both `expa_ogv_open`), the other row is compared month by month.
+  The report lists months where the two differ, and months where only the other row
+  has a goal (nothing is loaded for those), for MC to fix.
+- **0 means no goal.** The sheet is pre-filled with zeros. Empty cells, `-`, `$ -`
+  (however it's padded) and tick boxes are also "no goal". Anything else that isn't a
+  number (`abc`, `70%`) is reported with its LC and month, and any goal already saved
+  for that month is kept; the rest still loads.
+- **The sheet is the source of truth for that year's LC goals.** Importing again
+  replaces changed values and removes, for the LCs in the sheet, the year's LC goals
+  whose cell is now empty or whose row is gone (deleted, renamed, or no longer
+  imported by the map). LCs missing from the sheet, other years, and function, team
+  and member goals (set in the app) are never touched. Try `--dry-run` first: the
+  report shows how many goals would be removed.
+- An LC code the database doesn't have (the sheet has MUR) is reported and skipped.
+  LCs are matched by `lc.short_code`, which is unique. A sheet with no LC codes, or
+  a `--year` outside 2000–2100, is refused.
+- One audit entry per import (`goal.import`), with counts per LC. The printed report
+  has counts and labels only, never goal values.
+
 ## `home_chart_default`
 
 Which KPI the homepage chart plots for a function

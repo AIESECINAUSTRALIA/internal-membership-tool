@@ -331,6 +331,21 @@ takes about 10 seconds. Details: `docs/data-model.md`, "The demo seed".
 - Never run it against a database with real members on it, and never commit
   `backend/app/seeds/presenters.local.csv`.
 
+## Loading MC's goals
+
+`make import-goals` loads each LC's monthly goals from MC's goal sheet. The goals are
+LC-level targets, not personal data, so they may go onto any database. How it decides
+what to load: `docs/data-model.md`, "Importing MC's goals".
+
+1. Open MC's goal sheet, select the **LC Goals** tab, choose **File → Download → CSV**,
+   and save it as `backend/app/seeds/goals.local.csv`. It is git-ignored: never commit it.
+2. Try it first, saving nothing: `make import-goals year=2026 args=--dry-run`.
+3. Read the report. "Not recognised" lists sheet rows the name map
+   (`backend/app/seeds/goal_sheet_names.csv`) doesn't know: add a line for each, then try
+   again. "LCs not in the database" and "Skipped on purpose" are expected.
+4. Load it: `make import-goals year=2026`. Running it again after MC edits the sheet
+   replaces that year's LC goals.
+
 ## Using the real backend for Profile
 
 Profile's custom fields (`getMyCustomFields`, `updateMyCustomFields`) come from the real

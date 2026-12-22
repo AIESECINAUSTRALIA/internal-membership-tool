@@ -1,0 +1,73 @@
+portfolio,sheet_metric,function_key,metric_key
+LCP,% LC Achieving 100% LEAD,president,
+LCP,% LC Achieving 70% LAG,president,
+TM,# MX Applicants,mx,
+TM,# MX Accepts,mx,
+TM,# MX Approves,mx,
+TM,# MX Realises,mx,
+TM,# MX Finishes,mx,
+TM,# MX Completes,mx,
+TM,# MX Advances,mx,
+TM,% Monthly Retention,mx,
+TM,% Retention (TTD),mx,
+TM,% MX Standards Delivered,mx,
+TM,% MX Standards Implemented,mx,
+TM,% NAMS Response Rate,mx,
+TM,Leadership Promoter Score (LPS),mx,
+TM,MTR Completion,mx,
+TM,# IXP,mx,
+TM,# APD per Member,mx,
+FnG,Total Revenue,fng,total_revenue
+FnG,Total Expenses,fng,
+FnG,Total Profit/Loss (P/L),fng,
+FnG,Exchange Revenue,fng,
+FnG,Exchange Expenses,fng,
+FnG,Partnerships Revenue,fng,
+FnG,Partnerships Expenses,fng,
+FnG,Cash at Bank,fng,
+FnG,% Equity Growth (Monthly),fng,
+oGV,# OPENs,ogv,expa_ogv_open
+oGV,# APPLIES,ogv,expa_ogv_applied
+oGV,# ACCEPTS,ogv,expa_ogv_accepted
+oGV,# APPROVALS,ogv,expa_ogv_approved
+oGV,# REALISED,ogv,expa_ogv_realised
+oGV,# FINISHED,ogv,expa_ogv_finished
+oGV,# COMPLETE,ogv,expa_ogv_completed
+oGV,APL per oGV member,ogv,
+oGV,ACC per oGV member,ogv,
+oGV,APD per oGV member,ogv,
+oGV,Process Time OPEN - APP,ogv,expa_ogv_pt_open_app
+oGV,Process Time APP - ACC,ogv,expa_ogv_pt_app_acc
+oGV,Process Time ACC - APD,ogv,expa_ogv_pt_acc_apd
+BD,#Leadgens,bd,bd_lead_gen
+BD,#Leadgen followups,bd,bd_lead_gen_fu
+BD,#Leadcons,bd,bd_lead_con
+BD,#Meetings,bd,bd_meeting
+BD,#New Contracts,bd,new_contracts
+BD,#Reraise Contracts,bd,bd_reraise_contracts
+BD,$Revenue,bd,bd_revenue
+BD,Partner NPS,bd,bd_partner_nps
+BD,Delegate NPS,bd,bd_delegate_nps
+BD,Conversion EwA-ELD%,bd,
+BD,# of Partner Showcasing Activities on National Platforms,bd,bd_partner_showcase
+PR,#Leadgens,er,er_lead_gen
+PR,#Lead followups,er,er_lead_gen_fu
+PR,#Leadcons,er,er_lead_con
+PR,#Meetings,er,er_meeting
+PR,#New MoUs,er,er_new_mous
+PR,#Reraise MoUs,er,er_reraise_mous
+PR,Partner NPS,er,er_partner_nps
+PR,Delegate NPS,er,er_delegate_nps
+PR,Conversion EwA-ELD%,er,
+PR,# of PR Initiative Showcasing Activities on National Platforms,er,er_partner_showcase
+BnM,# GV SUs,bnm,expa_eoi
+BnM,# GV Opens,bnm,expa_ogv_open
+BnM,# GV Apps,bnm,expa_ogv_applied
+BnM,% SU to Open,bnm,
+BnM,# MXP Apps,bnm,
+BnM,# stalls,bnm,stalls
+BnM,# events,bnm,events_run
+BnM,# lecture bashes,bnm,lecture_bashes
+BnM,# social media posts,bnm,posts_created
+BnM,# total instagram followers,bnm,instagram_followers
+BnM,# national social media contribution,bnm,national_socials_contribution

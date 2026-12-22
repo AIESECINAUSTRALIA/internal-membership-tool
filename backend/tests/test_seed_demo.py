@@ -9,6 +9,7 @@ holds the demo.
 from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
@@ -28,6 +29,7 @@ from app.seeds.seed_demo import (
     DemoSummary,
     _refuse_if_present,
     demo_data_present,
+    read_presenters_for,
     seed_demo,
 )
 
@@ -231,6 +233,22 @@ def test_main_refuses_when_demo_data_exists(seeded: Seeded) -> None:
     with pytest.raises(SystemExit) as exc:
         _refuse_if_present(db, email_domain=DOMAIN)
     assert str(exc.value) == START_OVER_MESSAGE
+
+
+def test_main_reads_presenters_with_the_database_lookups(
+    db_session: Session, tmp_path: Path
+) -> None:
+    """`main()` builds the presenters checks from the database. That code once
+    crashed (`dict()` over a query result) because no test reached it."""
+    path = tmp_path / "presenters.local.csv"
+    path.write_text(
+        "email,full_name,lc_short_code,position_key,function_key\n"
+        "test.one@example.org,Test One,MU,lcp,\n"
+    )
+
+    assert read_presenters_for(db_session, path) == [
+        Presenter("test.one@example.org", "Test One", "MU", "lcp", None)
+    ]
 
 
 def test_every_write_was_audited(seeded: Seeded) -> None:

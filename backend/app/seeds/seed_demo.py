@@ -29,6 +29,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from random import Random
 
 from sqlalchemy import select
@@ -517,16 +518,25 @@ def seed_demo(
     return writer.summary
 
 
+def read_presenters_for(session: Session, path: Path = PRESENTERS_FILE) -> list[Presenter]:
+    """Read the presenters file, checked against this database's positions and
+    functions and the demo's LCs."""
+    # Not dict(result): a query result has a .keys() method, so dict() treats it
+    # as a mapping and fails. Build the dict from its rows instead.
+    rows = session.execute(select(Position.key, Position.level)).tuples()
+    return read_presenters(
+        path,
+        lc_codes={lc.short_code for lc in LCS},
+        position_levels={key: level for key, level in rows},
+        function_keys=set(session.execute(select(Function.key)).scalars()),
+    )
+
+
 def main() -> None:
     started = time.monotonic()
     with SessionLocal() as session:
         _refuse_if_present(session)
-        presenters = read_presenters(
-            PRESENTERS_FILE,
-            lc_codes={lc.short_code for lc in LCS},
-            position_levels=dict(session.execute(select(Position.key, Position.level)).tuples()),
-            function_keys=set(session.execute(select(Function.key)).scalars()),
-        )
+        presenters = read_presenters_for(session)
         summary = seed_demo(session, today=date.today(), presenters=presenters)
         session.commit()
     seconds = time.monotonic() - started

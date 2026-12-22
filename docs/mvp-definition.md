@@ -792,11 +792,15 @@ TL and an MCVP to test anything.
     LC and an MC membership at once (spec §3.6), so "MU LCP + an MC position" needs two
     people.
   - Result on a fresh DB: 104 people, 195 memberships, 6,289 records, 2,268 goals, 8.3 s.
-- [ ] **1.8 `make import-goals`** (1 h)
+- [ ] **1.8 `make import-goals`** (1 h; built 2026-12-22, waiting on the real export check)
   - Reads a CSV export of MC's goal sheet ("LC Goals" layout: portfolio, metric, then one
-    column per LC × month). A git-ignored mapping from sheet metric names to metric keys
-    (PR → ER). Upserts LC-level goals with `set_goal`. Prints what it loaded and every name
-    it couldn't map. Never guesses.
+    column per LC × month). A **committed** mapping from sheet metric names to metric keys
+    (`backend/app/seeds/goal_sheet_names.csv`; labels only, no goal values; PR → ER). The
+    export itself is git-ignored. Upserts LC-level goals with `set_goal`. Prints what it
+    loaded and every name it couldn't map. Never guesses.
+  - Decided 2026-12-22: a 0 in the sheet means no goal (the sheet is pre-filled with
+    zeros); the sheet is the source of truth for that year's LC goals, so re-importing
+    removes LC goals whose cell is now empty; only the owning portfolio's row is loaded.
   - Done when: tested on a small hand-made CSV, and the real export loads MU's oGV goals.
 
 ---

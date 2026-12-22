@@ -7,3 +7,5 @@ __pycache__
 .git
 # Demo presenters: real names and emails (MVP task 1.7). Never in an image.
 app/seeds/presenters.local.csv
+# MC's goal sheet export: real goal data (MVP task 1.8). Never in an image.
+app/seeds/goals.local.csv

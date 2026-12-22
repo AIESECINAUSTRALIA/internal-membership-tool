@@ -126,3 +126,6 @@ Thumbs.db
 
 # Demo presenters: real names and emails for the demo seed (MVP task 1.7). Never commit.
 backend/app/seeds/presenters.local.csv
+
+# MC's goal sheet export for `make import-goals` (MVP task 1.8): real data. Never commit.
+backend/app/seeds/goals.local.csv
