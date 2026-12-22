@@ -5,6 +5,7 @@ import pytest
 from app.core.permissions import (
     POSITION_RANKS,
     MembershipContext,
+    can_act_on_target,
     can_add_member,
     can_admin_manage_membership,
     can_edit_position,
@@ -99,9 +100,9 @@ def test_resolve_widest_scope_for_tl(tl_context: MembershipContext) -> None:
 
 
 def test_resolve_widest_scope_for_lcvp(lcvp_context: MembershipContext) -> None:
-    # LCVP has 'lc' scope for membership:create and 'function' scope for membership:edit
+    # LCVP has 'lc' scope for adding and for changing memberships (Tech Lead, 2026-12-22).
     assert resolve_widest_scope([lcvp_context], "membership", "create") == "lc"
-    assert resolve_widest_scope([lcvp_context], "membership", "edit") == "function"
+    assert resolve_widest_scope([lcvp_context], "membership", "edit") == "lc"
 
 
 def test_resolve_widest_scope_multi_membership(
@@ -162,6 +163,54 @@ def test_move_to_team_denied_for_team_leader(
 ) -> None:
     # Team Leaders do NOT have team_member:edit grant (Spec §2A.5: TL cannot move teams)
     assert can_move_to_team([tl_context], member_context) is False
+
+
+# ---------------------------------------------------------------------------
+# LCVP reach: any function of their LC (Tech Lead, 2026-12-22)
+# ---------------------------------------------------------------------------
+
+BNM_FUNCTION_ID = 6  # the LCVP fixture's own function is 5
+
+
+def _target(
+    position_key: str, *, lc_id: int = 100, function_id: int | None = BNM_FUNCTION_ID
+) -> MembershipContext:
+    return MembershipContext(
+        membership_id=500 + POSITION_RANKS[position_key],
+        person_id=5000 + lc_id,
+        lc_id=lc_id,
+        position_key=position_key,
+        position_rank=POSITION_RANKS[position_key],
+        function_id=function_id,
+        team_id=77,
+    )
+
+
+def test_lcvp_can_extend_and_move_in_another_function(lcvp_context: MembershipContext) -> None:
+    # An oGV LCVP extends and moves a BnM Member and a BnM TL in their own LC.
+    for target in (_target("member"), _target("team_leader")):
+        assert can_act_on_target([lcvp_context], target, "membership", "edit") is True
+        assert can_act_on_target([lcvp_context], target, "team_member", "edit") is True
+
+
+def test_lcvp_reach_stops_at_their_lc(lcvp_context: MembershipContext) -> None:
+    other_lc_member = _target("member", lc_id=200)
+    assert can_act_on_target([lcvp_context], other_lc_member, "membership", "edit") is False
+    assert can_act_on_target([lcvp_context], other_lc_member, "team_member", "edit") is False
+
+
+def test_lcvp_still_cannot_act_on_peers(lcvp_context: MembershipContext) -> None:
+    bnm_lcvp = _target("lcvp")
+    assert can_act_on_target([lcvp_context], bnm_lcvp, "membership", "edit") is False
+    assert can_act_on_target([lcvp_context], bnm_lcvp, "team_member", "edit") is False
+
+
+def test_lcvp_tracks_another_functions_member(lcvp_context: MembershipContext) -> None:
+    bnm_member = _target("member")
+    assert can_act_on_target([lcvp_context], bnm_member, "kpi_record", "create") is True
+    assert can_act_on_target([lcvp_context], bnm_member, "kpi_record", "edit") is True
+    other_lc_member = _target("member", lc_id=200)
+    assert can_act_on_target([lcvp_context], other_lc_member, "kpi_record", "edit") is False
 
 
 # ---------------------------------------------------------------------------

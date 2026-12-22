@@ -66,7 +66,7 @@ with third parties.
 | **EXPA id** | AIESEC International's identifier for the person, stored at first sign-in | `person.expa_id`, `docs/auth.md` |
 | **Role history** | Each membership: LC, position (e.g. "LCVP"), function (e.g. "Outgoing Global Volunteer"), term, start and end dates; team membership and team leadership | `backend/app/models/membership.py` |
 | **Activity numbers (KPIs)** | Per person, per period: counts such as sign-ups, interviews and matches, with an optional free-text note | `backend/app/models/kpi.py` |
-| **Custom fields** | Admin-defined fields. Currently seeded: shirt size, **dietary requirements** (free text). Admins can add more fields without a developer. | `backend/app/seeds/seed_attributes.py`, spec §4.2 |
+| **Custom fields** | Admin-defined fields. **None at the moment**: the placeholders (shirt size, dietary requirements) were removed on 2026-12-22 and nothing was stored in them. Admins can add fields without a developer, so what's collected here can grow without a code change. | `backend/app/seeds/seed_attributes.py`, spec §4.2 |
 | **Sign-in sessions** | A hashed session token, created and expiry times. Sessions last 12 hours. | `backend/app/models/user_session.py` |
 | **Audit log** | Who did what to which record, by id: sign-ins, membership and KPI changes, admin changes. Meant to hold ids only, never names or emails. It can't be edited or deleted, even by us. | `backend/app/models/privacy.py`, spec §8.4 |
 

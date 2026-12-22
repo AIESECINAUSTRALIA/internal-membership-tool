@@ -21,7 +21,7 @@ export function MemberActionsMenu({
   onChoose: (kind: ManageKind) => void
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  if (actions.extendRoleIds.length === 0 && actions.moveRoleIds.length === 0) return null
+  if (actions.extendRoleIds.length === 0 && actions.moveRoleIds.length === 0 && actions.editRoleIds.length === 0) return null
 
   const choose = (kind: ManageKind) => {
     setAnchor(null)
@@ -40,6 +40,7 @@ export function MemberActionsMenu({
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}>
         {actions.moveRoleIds.length > 0 && <MenuItem onClick={() => choose('move')}>Move to team</MenuItem>}
         {actions.extendRoleIds.length > 0 && <MenuItem onClick={() => choose('extend')}>Extend term</MenuItem>}
+        {actions.editRoleIds.length > 0 && <MenuItem onClick={() => choose('details')}>Edit details</MenuItem>}
       </Menu>
     </>
   )

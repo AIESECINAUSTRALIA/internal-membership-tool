@@ -323,6 +323,24 @@ export interface MembershipDetail {
   currentTeam: { id: string; name: string } | null
   /** Teams this person could move to, already limited to the viewer's scope. */
   teamOptions: Team[]
+  /** Whether the viewer may use "Edit details" on this membership (LCVP and above, §2A.5). */
+  canEditDetails: boolean
+  /** What "Edit details" may offer: positions below the viewer, functions in their
+   * reach. Both empty when `canEditDetails` is false. The server still checks each choice. */
+  editOptions: { positions: KeyLabel[]; functions: KeyLabel[] }
+}
+
+export interface KeyLabel {
+  key: string
+  label: string
+}
+
+/** "Edit details" (§2A.5): fields left out stay as they are. */
+export interface CorrectDetailsInput {
+  positionKey?: string
+  functionKey?: string
+  startDate?: IsoDate
+  endDate?: IsoDate
 }
 
 // ---------------------------------------------------------------------------
@@ -518,6 +536,8 @@ export interface Api {
   getMembershipDetail(membershipId: string): Promise<MembershipDetail>
   extendTerm(membershipId: string, newEndDate: IsoDate): Promise<ActionResult>
   moveToTeam(membershipId: string, teamId: string): Promise<ActionResult>
+  /** "Edit details": fix a mistake in position, function or dates (§2A.5). */
+  correctMemberDetails(membershipId: string, changes: CorrectDetailsInput): Promise<ActionResult>
 
   // Homepage
   /** `kpiKey` picks a KPI; omit it for the function default. Never changes whose data. */

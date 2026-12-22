@@ -223,7 +223,11 @@ export function MembershipPage() {
           kind={managing.kind}
           row={managing.row}
           eligibleRoleIds={
-            managing.kind === 'extend' ? actionsFor(managing.row).extendRoleIds : actionsFor(managing.row).moveRoleIds
+            managing.kind === 'extend'
+              ? actionsFor(managing.row).extendRoleIds
+              : managing.kind === 'move'
+                ? actionsFor(managing.row).moveRoleIds
+                : actionsFor(managing.row).editRoleIds
           }
           onClose={() => setManaging(null)}
           onDone={(message) => {

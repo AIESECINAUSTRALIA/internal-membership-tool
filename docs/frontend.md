@@ -22,7 +22,7 @@ frontend/src/
   navigation/navConfig.ts  The sidebar menu as data (which permission shows which item).
   layout/               App shell (sidebar + header) and the sign-in frame.
   pages/                One file per page.
-  features/membership/  The Add member, Extend term and Move to team dialogs.
+  features/membership/  The Add member, Extend term, Move to team and Edit details dialogs.
   components/           Small shared pieces (confirm dialog, "not built yet" page/dialog).
   assets/               Logos (copied from frontend/images with kebab-case names).
   test/                 vitest.
@@ -196,7 +196,15 @@ These are in the mock and the frontend, but **not in the spec or schema yet**:
   chart, the narrowest scope (backend `home_chart_scope`).
 - **The permission matrix** in `api/mock/seed.ts` is illustrative. The real seed is a spec
   TODO (§3.3). In particular the mock lets Team Leaders extend terms but not move people,
-  and gives LCVPs `edit` at `function` scope but `create` at `lc` scope.
+  and gives LCVPs `lc` scope for adding, changing and tracking (Tech Lead, 2026-12-22),
+  the same rows as the backend's `BASELINE_PERMISSION_MATRIX`.
+- **Edit details** (Members page "..." menu and the Manage membership panel): LCVP and
+  above fix a mistake in a member's or TL's position, function or dates
+  (`canEditDetails`: `membership.edit` at `function` scope or wider, plus the usual
+  rule for one target). The choices come with the membership's detail
+  (`editOptions`), not from reference data. The server applies the Admin console's
+  Correct rules; a function change is refused once the membership has been in a team,
+  and the message points to Add member for a second function.
 - **Rank source**: the UI takes the actor's rank from their highest active position. The spec
   takes it from the membership that supplies the grant (§3.4). The server is authoritative.
 - **Future-dated memberships** don't appear on the Membership page (it lists current

@@ -814,9 +814,13 @@ data migration and update the seed and that test in the same PR.
 
 The seed script is idempotent (checks existing `key`s before inserting), so
 running `make seed` more than once is safe.
-`backend/app/seeds/seed_attributes.py` seeds a few **placeholder** non-KPI custom
-fields (shirt size, dietary requirements, onboarding complete), explicitly **not**
-the real classification (spec §12 item 3 is still open).
+**No custom fields are seeded** (Tech Lead, 2026-12-22). `backend/app/seeds/seed_attributes.py`
+used to seed three placeholders (shirt size, dietary requirements, onboarding
+complete); it now deactivates them on databases that have them (never deleted, values
+kept). Profile hides "About you" while there are no active person fields. The real
+list is still open (spec §12 item 3); when it's decided, admins add the fields in the
+Admin console. Dietary requirements was dropped partly because it's health
+information, which the Privacy Act treats as sensitive.
 
 **The KPI catalog is `backend/app/seeds/seed_metrics.py`** (MVP task 1.6, decision D1).
 It is the real list: the lead measures from the Tech Lead's metrics template, the lag

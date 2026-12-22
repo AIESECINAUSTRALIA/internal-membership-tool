@@ -100,16 +100,17 @@ BASELINE_PERMISSION_MATRIX: list[MatrixGrant] = [
     MatrixGrant("team_leader", "kpi_record", "create", "team"),
     MatrixGrant("team_leader", "kpi_record", "edit", "team"),
     MatrixGrant("team_leader", "analytics_report", "view", "function"),
-    # LCVP: read whole LC, add to any function in LC, edit within own function only.
+    # LCVP: read the whole LC; add, change and track members and TLs in any function
+    # of their LC (Tech Lead, 2026-12-22). The rank rule still keeps them off peers.
     MatrixGrant("lcvp", "member_record", "view", "own"),
     MatrixGrant("lcvp", "member_record", "edit", "own"),
     MatrixGrant("lcvp", "membership", "view", "lc"),
     MatrixGrant("lcvp", "membership", "create", "lc"),
-    MatrixGrant("lcvp", "membership", "edit", "function"),
-    MatrixGrant("lcvp", "team_member", "edit", "function"),
+    MatrixGrant("lcvp", "membership", "edit", "lc"),
+    MatrixGrant("lcvp", "team_member", "edit", "lc"),
     MatrixGrant("lcvp", "kpi_record", "view", "lc"),
-    MatrixGrant("lcvp", "kpi_record", "create", "function"),
-    MatrixGrant("lcvp", "kpi_record", "edit", "function"),
+    MatrixGrant("lcvp", "kpi_record", "create", "lc"),
+    MatrixGrant("lcvp", "kpi_record", "edit", "lc"),
     MatrixGrant("lcvp", "analytics_report", "view", "function"),
     # LCP: full LC scope.
     MatrixGrant("lcp", "member_record", "view", "own"),
@@ -288,6 +289,51 @@ def can_act_on_target(
 
     # Check 2: Rank hierarchy (strictly below)
     return target.position_rank < acting.position_rank
+
+
+CANT_CHANGE_MEMBERSHIP = "You can't change this membership."
+POSITION_TOO_HIGH = "You can't assign or change a position at or above your own."
+
+
+def can_correct_details(
+    actor_memberships: Sequence[MembershipContext],
+    target: MembershipContext,
+    *,
+    new_position_rank: int,
+    new_function_id: int | None,
+) -> tuple[bool, str | None]:
+    """ "Edit details" on the Members page: fix a position, function or dates (§2A.5).
+
+    Returns (is_allowed, rejection_reason). All of these must hold:
+
+    1. `membership:edit` at `function` scope or wider. Team Leaders hold `team`
+       scope, so they can't, the same way they can't Move to team (§2A.5).
+    2. The usual rule for existing memberships (`can_act_on_target`): the scope
+       reaches the target, the target ranks below the actor, and it isn't the actor.
+    3. The scope still reaches the target *after* the change. Otherwise someone with
+       `function` scope could move a person into a function they can't manage.
+    4. The new position also ranks below the actor, so nobody promotes a person to
+       their own level or above (§3.4).
+    """
+    scope = resolve_widest_scope(actor_memberships, "membership", "edit")
+    if scope is None or scope_rank(scope) < scope_rank("function"):
+        return False, CANT_CHANGE_MEMBERSHIP
+    if not can_act_on_target(actor_memberships, target, "membership", "edit"):
+        return False, CANT_CHANGE_MEMBERSHIP
+    if not scope_covers(
+        scope=scope,
+        actor_memberships=actor_memberships,
+        target_person_id=target.person_id,
+        target_lc_id=target.lc_id,
+        target_function_id=new_function_id,
+        target_team_id=target.team_id,
+    ):
+        return False, CANT_CHANGE_MEMBERSHIP
+
+    acting = get_acting_membership(actor_memberships)
+    if acting is None or new_position_rank >= acting.position_rank:
+        return False, POSITION_TOO_HIGH
+    return True, None
 
 
 def can_manage_position(actor_memberships: Sequence[MembershipContext]) -> bool:

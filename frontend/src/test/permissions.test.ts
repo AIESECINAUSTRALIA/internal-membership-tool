@@ -19,6 +19,7 @@ import {
   addableTeams,
   availableDataScopes,
   can,
+  canEditDetails,
   canTrackOthers,
   distinctFunctions,
   fixedTeam,
@@ -27,6 +28,7 @@ import {
   homeChartScope,
   narrowToMembership,
   rowActions,
+  targetRoleOf,
   trackableRoleIds,
   visibleNavItems,
   widestScope,
@@ -50,6 +52,8 @@ const rowFor = (rows: MemberSummaryRow[], personId: string) => {
   if (!row) throw new Error(`No row for ${personId}`)
   return row
 }
+
+const NO_ACTIONS = { extendRoleIds: [], moveRoleIds: [], editRoleIds: [] }
 
 beforeEach(() => sessionStorage.clear())
 
@@ -170,29 +174,39 @@ describe('which actions show for which position (hierarchy rule, §3.4)', () => 
       const { me, actor, rows } = await signInAs(persona)
       const own = rows.find((r) => r.personId === me.person.id)
       if (!own) continue
-      expect(rowActions(actor, me.permissions, own)).toEqual({ extendRoleIds: [], moveRoleIds: [] })
+      expect(rowActions(actor, me.permissions, own)).toEqual(NO_ACTIONS)
     }
   })
 
-  it('LC Vice President can extend and move people below them in their own function', async () => {
+  it('LC Vice President can extend and move people below them in any function of their LC', async () => {
     const { me, actor, rows } = await signInAs('lcvp') // the default LCVP, oGV
     const sam = rowFor(rows, 'p-sam') // Member, oGV
     expect(rowActions(actor, me.permissions, sam).extendRoleIds).toHaveLength(1)
     expect(rowActions(actor, me.permissions, sam).moveRoleIds).toHaveLength(1)
     const ava = rowFor(rows, 'p-ava') // TL, oGV (and Member, BnM)
     const avaActions = rowActions(actor, me.permissions, ava)
-    expect(avaActions.extendRoleIds).toHaveLength(1) // only the oGV membership, not BnM
-    expect(avaActions.moveRoleIds).toHaveLength(1)
+    expect(avaActions.extendRoleIds).toHaveLength(2) // both: oGV and BnM (Tech Lead, 2026-12-22)
+    expect(avaActions.moveRoleIds).toHaveLength(2)
+    const priya = rowFor(rows, 'p-priya') // TL oGTa, Member BnM: other functions
+    expect(rowActions(actor, me.permissions, priya).extendRoleIds).toHaveLength(2)
+    expect(rowActions(actor, me.permissions, priya).moveRoleIds).toHaveLength(2)
   })
 
-  it('LC Vice President has read-only access to other functions and cannot touch equals or above', async () => {
+  it('LC Vice President reaches only their own LC', async () => {
+    const { me, actor } = await signInAs('lcvp') // the default LCVP, oGV, USYD
+    const { rows: everyRow } = await signInAs('mcvp')
+    const muMember = everyRow.find((r) => r.lc.name === 'MU' && r.personId.startsWith('p-gen'))
+    if (!muMember) throw new Error('No MU member in the seed')
+    expect(rowActions(actor, me.permissions, muMember)).toEqual(NO_ACTIONS)
+    expect(trackableRoleIds(actor, me.permissions, muMember)).toHaveLength(0)
+  })
+
+  it('LC Vice President cannot touch equals or above', async () => {
     const { me, actor, rows } = await signInAs('lcvp') // the default LCVP, oGV
-    const priya = rowFor(rows, 'p-priya') // TL oGTa, Member BnM: other functions
-    expect(rowActions(actor, me.permissions, priya)).toEqual({ extendRoleIds: [], moveRoleIds: [] })
     const dana = rowFor(rows, 'p-lcvp-bnm') // LCVP BnM: equal rank
-    expect(rowActions(actor, me.permissions, dana)).toEqual({ extendRoleIds: [], moveRoleIds: [] })
+    expect(rowActions(actor, me.permissions, dana)).toEqual(NO_ACTIONS)
     const morgan = rowFor(rows, 'p-morgan') // LCP: higher
-    expect(rowActions(actor, me.permissions, morgan)).toEqual({ extendRoleIds: [], moveRoleIds: [] })
+    expect(rowActions(actor, me.permissions, morgan)).toEqual(NO_ACTIONS)
   })
 
   it('LC President acts on the whole LC below them, but not on another LCP', async () => {
@@ -201,7 +215,7 @@ describe('which actions show for which position (hierarchy rule, §3.4)', () => 
     expect(rowActions(actor, me.permissions, rowFor(rows, 'p-lcvp-bnm')).extendRoleIds).toHaveLength(1)
     // The president exception is for ADDING only: no extend or move for a peer LCP.
     const taylor = rowFor(rows, 'p-taylor')
-    expect(rowActions(actor, me.permissions, taylor)).toEqual({ extendRoleIds: [], moveRoleIds: [] })
+    expect(rowActions(actor, me.permissions, taylor)).toEqual(NO_ACTIONS)
   })
 
   it('MC positions act across LCs and only on positions below their own', async () => {
@@ -209,10 +223,33 @@ describe('which actions show for which position (hierarchy rule, §3.4)', () => 
     expect(new Set(rows.map((r) => r.lc.name)).size).toBeGreaterThan(1) // sees every LC
     expect(rowActions(actor, me.permissions, rowFor(rows, 'p-mu-lcp')).extendRoleIds).toHaveLength(1) // MU LCP
     expect(rowActions(actor, me.permissions, rowFor(rows, 'p-mcd')).extendRoleIds).toHaveLength(1) // MCD below
-    expect(rowActions(actor, me.permissions, rowFor(rows, 'p-mcp'))).toEqual({
-      extendRoleIds: [],
-      moveRoleIds: [],
-    }) // MCP above
+    expect(rowActions(actor, me.permissions, rowFor(rows, 'p-mcp'))).toEqual(NO_ACTIONS) // MCP above
+  })
+})
+
+describe('Edit details (§2A.5; Tech Lead, 2026-12-22)', () => {
+  const roleIn = (row: MemberSummaryRow, functionKey: string) => {
+    const role = row.roles.find((r) => r.function?.key === functionKey)
+    if (!role) throw new Error(`No ${functionKey} role`)
+    return targetRoleOf(row, role)
+  }
+
+  it('an LCVP may edit a member in another function of their LC', async () => {
+    const { me, actor, rows } = await signInAs('lcvp') // oGV
+    expect(canEditDetails(actor, me.permissions, roleIn(rowFor(rows, 'p-priya'), 'bnm'))).toBe(true)
+    expect(rowActions(actor, me.permissions, rowFor(rows, 'p-priya')).editRoleIds).toHaveLength(2)
+  })
+
+  it('a Team Leader may not, even for a member of their own team', async () => {
+    const { me, actor, rows } = await signInAs('tl')
+    expect(canEditDetails(actor, me.permissions, roleIn(rowFor(rows, 'p-sam'), 'ogv'))).toBe(false)
+    expect(rowActions(actor, me.permissions, rowFor(rows, 'p-sam')).editRoleIds).toEqual([])
+  })
+
+  it('nobody edits themselves or an equal', async () => {
+    const { me, actor, rows } = await signInAs('lcvp')
+    expect(canEditDetails(actor, me.permissions, roleIn(rowFor(rows, 'p-jordan'), 'ogv'))).toBe(false)
+    expect(canEditDetails(actor, me.permissions, roleIn(rowFor(rows, 'p-lcvp-bnm'), 'bnm'))).toBe(false)
   })
 })
 
@@ -342,10 +379,10 @@ describe('Tracking (§2A.6): the function switcher and "Track someone"', () => {
     expect(trackableRoleIds(actor, me.permissions, rowFor(rows, 'p-ava'))).toHaveLength(0) // themselves
   })
 
-  it('LC Vice President can track their own function only, not other functions in the LC', async () => {
+  it('LC Vice President can track any function in their LC (Tech Lead, 2026-12-22)', async () => {
     const { me, actor, rows } = await signInAs('lcvp') // the default LCVP, oGV
     expect(trackableRoleIds(actor, me.permissions, rowFor(rows, 'p-sam'))).toHaveLength(1) // Member, oGV
-    expect(trackableRoleIds(actor, me.permissions, rowFor(rows, 'p-priya'))).toHaveLength(0) // TL oGTa + Member BnM
+    expect(trackableRoleIds(actor, me.permissions, rowFor(rows, 'p-priya'))).toHaveLength(2) // TL oGTa + Member BnM
   })
 })
 

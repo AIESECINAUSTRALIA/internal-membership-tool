@@ -163,16 +163,17 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('team_leader', 'kpi_record', 'create', 'team'),
   row('team_leader', 'kpi_record', 'edit', 'team'),
   row('team_leader', 'analytics_report', 'view', 'function'),
-  // LC Vice President: read the whole LC, write their own function, add to any function.
+  // LC Vice President: read the whole LC; add, change and track members and TLs in any
+  // function of their LC (Tech Lead, 2026-12-22). Same rows as the backend matrix.
   row('lcvp', 'member_record', 'view', 'own'),
   row('lcvp', 'member_record', 'edit', 'own'),
   row('lcvp', 'membership', 'view', 'lc'),
   row('lcvp', 'membership', 'create', 'lc'),
-  row('lcvp', 'membership', 'edit', 'function'),
-  row('lcvp', 'team_member', 'edit', 'function'),
+  row('lcvp', 'membership', 'edit', 'lc'),
+  row('lcvp', 'team_member', 'edit', 'lc'),
   row('lcvp', 'kpi_record', 'view', 'lc'),
-  row('lcvp', 'kpi_record', 'create', 'function'),
-  row('lcvp', 'kpi_record', 'edit', 'function'),
+  row('lcvp', 'kpi_record', 'create', 'lc'),
+  row('lcvp', 'kpi_record', 'edit', 'lc'),
   row('lcvp', 'analytics_report', 'view', 'function'),
   // LC President: everything in their LC.
   row('lcp', 'member_record', 'view', 'own'),

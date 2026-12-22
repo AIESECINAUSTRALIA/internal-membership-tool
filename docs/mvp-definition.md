@@ -619,6 +619,9 @@ the existing dashboard (section 0A) and adding SONA (section 9). The Tech Lead c
 trim other steps to fit SONA. Step L was added when planning: without it nothing can be
 tested locally against the real backend.
 
+The demo was skipped (Tech Lead, 2026-12-22): there is no hour budget from here; the
+table is kept as a record.
+
 | Step | Part | Hours | Running total |
 |---|---|---|---|
 | 0 | EXPA explored, metric list filled in, existing tool read | 1 (done) | 1 |
@@ -792,7 +795,8 @@ TL and an MCVP to test anything.
     LC and an MC membership at once (spec §3.6), so "MU LCP + an MC position" needs two
     people.
   - Result on a fresh DB: 104 people, 195 memberships, 6,289 records, 2,268 goals, 8.3 s.
-- [ ] **1.8 `make import-goals`** (1 h; built 2026-12-22, waiting on the real export check)
+- [x] **1.8 `make import-goals`** (1 h, done 2026-12-22: the real export loaded 1,774 LC
+  goals, 79 of them MU oGV goals)
   - Reads a CSV export of MC's goal sheet ("LC Goals" layout: portfolio, metric, then one
     column per LC × month). A **committed** mapping from sheet metric names to metric keys
     (`backend/app/seeds/goal_sheet_names.csv`; labels only, no goal values; PR → ER). The
@@ -816,6 +820,20 @@ TL and an MCVP to test anything.
   - As MU LCP, an MU TL and an MCVP: list, search, add (new email), add (existing email,
     which transfers), extend term, move to team. Fix what breaks. Each fix is its own small
     commit.
+- [x] **2.3 LCVP reach across the LC, and Edit details** (no hours: added after the demo
+  was skipped; done 2026-12-22)
+  - Tech Lead, 2026-12-22: an LCVP adds, extends, moves and tracks members and TLs in
+    **any function** of their LC (`membership`, `team_member` and `kpi_record` edits go
+    from `function` to `lc` scope). The rank rule still keeps them off other LCVPs and
+    the LCP.
+  - "Edit details" on the Members page (LCVP and above, not TLs): fix a mistake in
+    position, function or dates. `POST /api/v1/members/{id}/correct`, with the Admin
+    console's Correct rules (`_apply_correction` in `admin_people.py`): never to a
+    position at or above your own; no function change once the membership has been in a
+    team (the message points to Add member). The detail payload carries `canEditDetails`
+    and `editOptions`.
+  - Several roles at once stays possible: a second membership in another function of
+    the same LC (e.g. oGX and BnM), added with Add member. Pinned by a test.
 
 ---
 
@@ -829,7 +847,10 @@ TL and an MCVP to test anything.
     It upserts one row per metric for that week (null clears), with `source = self` or
     `leader`, all in one transaction, audit-logged with keys only.
   - Permission: own membership, or the matrix grant plus the rank check (§3.4), reusing
-    `permissions.py`.
+    `permissions.py`: recording for someone else must call `can_act_on_target(...,
+    "kpi_record", "create")` (and `"edit"` to change a value). An LCVP's grant is `lc`
+    scope since 2.3, so they track every function of their LC; `record_kpi` still only
+    takes metrics of the target membership's function.
   - Done when: tests cover own, leader-on-lower-rank, refused equal rank, refused other LC,
     and that a second save updates rather than duplicates.
 - [ ] **3.2 My tracking UI** (1.5 h)

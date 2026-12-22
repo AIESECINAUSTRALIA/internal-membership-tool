@@ -27,6 +27,7 @@ import {
   addablePositions,
   addableTeams,
   can,
+  canEditDetails,
   canExtendTerm,
   canMoveToTeam,
   actingPosition,
@@ -51,6 +52,7 @@ import type {
   AdminPositionRow,
   Api,
   AssignMembershipInput,
+  CorrectDetailsInput,
   CorrectMembershipInput,
   CatalogAttribute,
   CreateAttributeInput,
@@ -158,6 +160,13 @@ const adminAccessPositionKeys = new Set(
 )
 
 const OUTRANKED_MESSAGE = 'You can only change positions ranked below your own.'
+
+/** "Edit details" refusals, worded as the backend's (`app/core/permissions.py` and
+ * `app/repositories/admin_people.py`). */
+const POSITION_TOO_HIGH = "You can't assign or change a position at or above your own."
+const MEMBERS_PAGE_TEAM_HISTORY_MESSAGE =
+  "This membership has been in a team of its current function, so its function can't be changed. " +
+  'To have them work in both functions, add them to the other function with Add member.'
 
 /**
  * Position keys the permission rules give meaning to, same as the backend's
@@ -388,6 +397,25 @@ export function createMockApi(options: MockApiOptions = {}): Api {
     if (pos.rank < acting.position.rank) return null
     if (adding && acting.position.canAddSameRank && pos.key === acting.position.key && lcId === acting.lc.id) return null
     return "You can't assign or change a position at or above your own."
+  }
+
+  /** What "Edit details" may offer (§2A.5), same as the backend's `_edit_options`:
+   * positions in use of the LC's level ranked below the actor, and the functions in use
+   * that the actor's `membership.edit` scope reaches in this LC. */
+  function editOptionsFor(actor: Actor, permissions: readonly Permission[], lc: Lc): MembershipDetail['editOptions'] {
+    const actingRank = actingMembership(actor)?.position.rank ?? 0
+    const scope = widestScope(permissions, 'membership', 'edit')
+    const ownFunctionKeys = actor.memberships.filter((a) => a.lc.id === lc.id).map((a) => a.function?.key)
+    return {
+      positions: positions
+        .filter((p) => p.active && p.level === lc.type && p.rank < actingRank)
+        .sort((a, b) => a.rank - b.rank)
+        .map((p) => ({ key: p.key, label: p.label })),
+      functions: functions
+        .filter((f) => f.active && !f.presidentOnly && (scope !== 'function' || ownFunctionKeys.includes(f.key)))
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((f) => ({ key: f.key, label: f.label })),
+    }
   }
 
   /** Editing or deactivating a person needs the actor to outrank every position they
@@ -669,6 +697,7 @@ export function createMockApi(options: MockApiOptions = {}): Api {
           t.id !== m.teamId &&
           scopeCovers(scope, actor, { ...targetOf(m), teamId: t.id }),
       )
+      const canEdit = canEditDetails(actor, me.permissions, targetOf(m))
       return {
         membershipId,
         personName: [person.firstName, person.lastName].filter(Boolean).join(' '),
@@ -679,7 +708,61 @@ export function createMockApi(options: MockApiOptions = {}): Api {
         endDate: m.endDate,
         currentTeam: teamRef(m.teamId),
         teamOptions,
+        canEditDetails: canEdit,
+        editOptions: canEdit ? editOptionsFor(actor, me.permissions, lcOf(m.lcId)) : { positions: [], functions: [] },
       }
+    },
+
+    async correctMemberDetails(membershipId: string, changes: CorrectDetailsInput): Promise<ActionResult> {
+      // The same rules as the backend's `correct_member_details`: the Admin console's
+      // Correct, with the Members page's permission check (LCVP and above).
+      await wait()
+      const { me, actor } = requireActor()
+      const m = db.memberships.find((x) => x.id === membershipId)
+      if (!m) return reject('Membership not found.')
+      if (!canEditDetails(actor, me.permissions, targetOf(m))) return reject("You can't change this membership.")
+      // The Members page lists current members only: a past end or a future start
+      // would hide them where the LCVP can't find them again.
+      if (changes.endDate !== undefined && changes.endDate < today()) {
+        return reject("The end date can't be before today here. To end a membership early, ask an admin.")
+      }
+      if (changes.startDate !== undefined && changes.startDate > today()) {
+        return reject("The start date can't be in the future here: this page lists current members.")
+      }
+      const lc = lcOf(m.lcId)
+
+      const newPos =
+        changes.positionKey === undefined ? position(m.positionKey) : positions.find((p) => p.key === changes.positionKey && p.active)
+      if (!newPos) return reject('Choose a position that is in use.')
+      const functionKey = changes.functionKey ?? m.functionKey
+      if (functionKey !== m.functionKey && !functions.some((f) => f.key === functionKey && f.active)) {
+        return reject('Choose a function that is in use.')
+      }
+      if (!canEditDetails(actor, me.permissions, { ...targetOf(m), functionKey })) {
+        return reject("You can't change this membership.")
+      }
+      const rankProblem = newPos.rank < (actingMembership(actor)?.position.rank ?? 0) ? null : POSITION_TOO_HIGH
+      const problem = rankProblem ?? (newPos.key !== m.positionKey ? levelProblem(newPos, lc) : null)
+      if (problem) return reject(problem)
+      // The mock keeps no team history, so "has been in a team" is "is in a team".
+      if (functionKey !== m.functionKey && m.teamId !== null) return reject(MEMBERS_PAGE_TEAM_HISTORY_MESSAGE)
+
+      const start = changes.startDate ?? m.startDate
+      const end = changes.endDate ?? m.endDate
+      if (!isIsoDate(start) || !isIsoDate(end)) return reject('Enter a start date and an end date.')
+      if (end < start) return reject('The end date must be on or after the start date.')
+      const datesChanged = start !== m.startDate || end !== m.endDate
+      if (
+        datesChanged &&
+        db.memberships.some((x) => x.personId === m.personId && x.id !== m.id && x.lcId !== m.lcId && overlaps(x, start, end))
+      ) {
+        return reject("These dates overlap this person's membership in another LC. Correct or end that one first.")
+      }
+      const conflict = membershipConflict(m.personId, lc, functionKey, start, end, m.id)
+      if (conflict) return reject(conflict)
+
+      Object.assign(m, { positionKey: newPos.key, functionKey, startDate: start, endDate: end })
+      return { status: 'ok' }
     },
 
     async extendTerm(membershipId: string, newEndDate: IsoDate): Promise<ActionResult> {

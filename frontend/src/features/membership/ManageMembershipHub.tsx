@@ -22,6 +22,7 @@ import type { MemberSummaryRow, Permission } from '../../api/types'
 import { rowActions, type Actor } from '../../auth/permissions'
 import { fullName, roleLabel } from '../../lib/labels'
 import { useDebounced } from '../../lib/useDebounced'
+import { ManageMembershipDialog } from './ManageMembershipDialog'
 import { ManageMembershipPanel } from './ManageMembershipPanel'
 
 interface Props {
@@ -37,7 +38,7 @@ interface Props {
 
 /**
  * The "Manage membership" entry point (spec §2A.5): pick anyone the actor may manage,
- * then move them to a team and/or extend their term. Separate from the per-row "..."
+ * then move them to a team and/or extend their term, or edit their details. Separate from the per-row "..."
  * menu on the table (which still does one quick action at a time) — this is for
  * reaching someone who isn't already in view, or doing more than one thing at once.
  */
@@ -47,6 +48,7 @@ export function ManageMembershipHub({ actor, permissions, canAddFunction, onClos
   const debouncedSearch = useDebounced(search)
   const [candidates, setCandidates] = useState<MemberSummaryRow[]>([])
   const [selected, setSelected] = useState<MemberSummaryRow | null>(null)
+  const [editingDetails, setEditingDetails] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -58,7 +60,7 @@ export function ManageMembershipHub({ actor, permissions, canAddFunction, onClos
       if (cancelled) return
       const manageable = page.rows.filter((row) => {
         const a = rowActions(actor, permissions, row)
-        return a.extendRoleIds.length > 0 || a.moveRoleIds.length > 0
+        return a.extendRoleIds.length > 0 || a.moveRoleIds.length > 0 || a.editRoleIds.length > 0
       })
       setCandidates(manageable)
     }, () => {
@@ -72,6 +74,11 @@ export function ManageMembershipHub({ actor, permissions, canAddFunction, onClos
 
   if (selected) {
     const a = rowActions(actor, permissions, selected)
+    if (editingDetails) {
+      return (
+        <ManageMembershipDialog kind="details" row={selected} eligibleRoleIds={a.editRoleIds} onClose={onClose} onDone={onDone} />
+      )
+    }
     return (
       <ManageMembershipPanel
         row={selected}
@@ -81,6 +88,7 @@ export function ManageMembershipHub({ actor, permissions, canAddFunction, onClos
         onClose={onClose}
         onDone={onDone}
         onAddFunction={onAddFunction}
+        onEditDetails={a.editRoleIds.length > 0 ? () => setEditingDetails(true) : undefined}
       />
     )
   }

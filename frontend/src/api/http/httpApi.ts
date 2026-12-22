@@ -2,7 +2,8 @@
  * Real HTTP implementation of the `Api` interface (Spec §2A.5 — ticket DEV-0043).
  *
  * Wired to the real backend so far:
- *   listMembers, addMember, getMembershipDetail, extendTerm, moveToTeam (§2A.5)
+ *   listMembers, addMember, getMembershipDetail, extendTerm, moveToTeam,
+ *   correctMemberDetails (§2A.5)
  *   getMyCustomFields, updateMyCustomFields, getMyMembershipHistory (Profile, §2A.9 — DEV-0045)
  *
  * Every other method comes from `options.fallback` (today, the mock), so the rest
@@ -20,6 +21,7 @@
  *   GET  /api/v1/members/:id               → getMembershipDetail
  *   POST /api/v1/members/:id/extend-term   → extendTerm
  *   POST /api/v1/members/:id/move-to-team  → moveToTeam
+ *   POST /api/v1/members/:id/correct       → correctMemberDetails
  *   GET  /api/v1/me/custom-fields          → getMyCustomFields
  *   PATCH /api/v1/me/custom-fields         → updateMyCustomFields
  *   GET  /api/v1/me/memberships            → getMyMembershipHistory
@@ -51,6 +53,7 @@ import type {
   AdminPersonQuery,
   AdminMembershipRow,
   AssignMembershipInput,
+  CorrectDetailsInput,
   CorrectMembershipInput,
 } from '../types'
 
@@ -293,6 +296,13 @@ export function createHttpApi(options: HttpApiOptions): Api {
       )
       if (result.status === 'ok') return { status: 'ok' }
       return { status: 'rejected', message: result.message ?? 'Unknown error' }
+    },
+
+    async correctMemberDetails(membershipId: string, changes: CorrectDetailsInput): Promise<ActionResult> {
+      const result = await action(() =>
+        http.post<{ status: string; message?: string }>(`${idPath(membershipId)}/correct`, changes),
+      )
+      return toActionResult(result)
     },
 
     async moveToTeam(membershipId: string, teamId: string): Promise<ActionResult> {

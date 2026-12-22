@@ -314,7 +314,7 @@ membership, and the position can differ per function (§5.1).
 | Persona | Position | Typically needs to |
 |---|---|---|
 | LC President | LCP | See everything for their LC; manage members, positions, teams; read all reports for their LC. |
-| LC Vice President | LCVP (per function) | Full read/write on their **own function's** members, teams, and KPI data for their LC; read-only on other functions, except that they can add people to **any function** in their LC (§3.4). |
+| LC Vice President | LCVP (per function) | Read the whole LC. Add, extend, move, correct and track members and TLs in **any function** of their LC (§3.4; Tech Lead, 2026-12-22). Dashboards stay at their own function (§6). |
 | Team Leader | Team Leader | Read/write KPI and activity data for **their team's** members; add people to **their own team** (§3.4); read their function's dashboards. |
 | Member | Member | See and update their own record; enter their own activity/KPI contributions where the function allows self-reporting; read dashboards they're granted. |
 | MC / National | MC positions | See all LCs (members, Australia-wide summaries, analytics) and **write to any LC** as the permission matrix grants, e.g. add people to any LC by selecting it (§3.4). |
@@ -467,6 +467,16 @@ A deliberately simple view of who is in the LC and what they do.
     manage (§3.4). **Move to team is for LCVP and above only: Team Leaders cannot move
     people between teams.** Both actions ask for confirmation. Moving shows the
     person's current team and the teams they can be moved to.
+  - **Edit details (LCVP and above)** fixes a mistake in a member's or TL's position,
+    function or dates, with the same rules as the Admin console's Correct (§2A.2):
+    never to a position at or above your own, and no function change once the
+    membership has been in a team, so team history stays right (§5.1). It can't end
+    a membership early or move its start into the future (that would hide a current
+    member from this page; an admin can), and it can't change the position or function
+    of someone who leads a team. A person who
+    works in two functions at once holds a second membership, added with Add member;
+    a real change of role ends the membership and adds a new one (Tech Lead,
+    2026-12-22).
   - A separate, read-only **permissions table** on this tab, showing the permissions
     (resource, action, scope) granted to **MC and admin positions**. Who may view it:
     §12 #19.
@@ -699,8 +709,10 @@ it may be aimed at:
   president exception below. Otherwise: denied.
 - **Rank** comes from `position.rank` (§4.1). A higher number is a higher position. The
   seeded ranks are in §2. Functions have no rank. Only the position counts.
-- **Scope for assigning memberships:** LCPs and LCVPs get `lc` scope: they can add
-  people to **any function in their own LC**. Team Leaders get `team` scope: they can
+- **Scope for assigning memberships:** LCPs and LCVPs get `lc` scope for adding **and
+  changing** memberships (extend, move, correct, track): they can act on people in
+  **any function in their own LC**. The rank rule below still keeps an LCVP off other
+  LCVPs and the LCP. Team Leaders get `team` scope: they can
   add people only to **their own team**, and so only in that team's function. MC
   positions get `all` scope and can add to **any LC**, chosen by selection (§2A.5). MC
   therefore has write access to LCs, granted by the matrix like any other permission.

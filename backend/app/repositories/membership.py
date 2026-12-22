@@ -22,6 +22,7 @@ from app.core.permissions import (
     PRESIDENTIAL_POSITIONS,
     MembershipContext,
     can_add_member,
+    can_correct_details,
     can_extend_term,
     can_move_to_team,
     can_view_membership,
@@ -847,7 +848,8 @@ def get_membership_detail(
 
     # Same LC isolation as the list (§2A.5). Callers see "not found" either way, so
     # ids in other LCs are not confirmed to exist.
-    if not can_view_membership(actor_memberships, build_membership_context(session, m)):
+    target = build_membership_context(session, m)
+    if not can_view_membership(actor_memberships, target):
         return None
 
     person = session.get(Person, m.person_id)
@@ -874,6 +876,13 @@ def get_membership_detail(
         teams_stmt = teams_stmt.where(Team.id != curr_team.id)
     team_options = session.execute(teams_stmt).scalars().all()
 
+    can_edit, _ = can_correct_details(
+        actor_memberships,
+        target,
+        new_position_rank=effective_position_rank(pos),
+        new_function_id=m.function_id,
+    )
+
     return {
         "membershipId": str(m.id),
         "personName": person.full_name if person else "",
@@ -896,4 +905,50 @@ def get_membership_detail(
             }
             for t in team_options
         ],
+        "canEditDetails": can_edit,
+        "editOptions": (
+            _edit_options(session, actor_memberships, lc)
+            if can_edit and lc is not None
+            else {"positions": [], "functions": []}
+        ),
+    }
+
+
+def _edit_options(
+    session: Session, actor_memberships: Sequence[MembershipContext], lc: LC
+) -> dict[str, list[dict[str, str]]]:
+    """What "Edit details" may offer (§2A.5): the server still checks every choice.
+
+    Sent with the detail so the dialog doesn't depend on reference data, and so it
+    only lists what the server would accept:
+
+    - positions in use, of the LC's level, ranked below the actor (by rank);
+    - functions in use that the actor's `membership:edit` scope reaches in this LC
+      (all of them for `lc` or wider), by label.
+    """
+    acting = get_acting_membership(actor_memberships)
+    if acting is None:
+        return {"positions": [], "functions": []}
+    level = "mc" if lc.type == LCType.MC else "lc"
+    positions = [
+        p
+        for p in session.execute(select(Position).where(Position.active.is_(True))).scalars()
+        if _position_level(p) == level and effective_position_rank(p) < acting.position_rank
+    ]
+    positions.sort(key=lambda p: (effective_position_rank(p), p.label))
+
+    scope = resolve_widest_scope(actor_memberships, "membership", "edit")
+    functions_stmt = select(Function).where(Function.active.is_(True)).order_by(Function.label)
+    if scope == "function":
+        own_function_ids = [
+            a.function_id
+            for a in actor_memberships
+            if a.lc_id == lc.id and a.function_id is not None
+        ]
+        functions_stmt = functions_stmt.where(Function.id.in_(own_function_ids))
+    functions = session.execute(functions_stmt).scalars().all()
+
+    return {
+        "positions": [{"key": p.key, "label": p.label} for p in positions],
+        "functions": [{"key": f.key, "label": f.label} for f in functions],
     }

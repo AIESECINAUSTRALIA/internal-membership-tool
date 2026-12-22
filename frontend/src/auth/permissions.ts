@@ -214,11 +214,27 @@ export function targetRoleOf(row: MemberSummaryRow, role: MemberSummaryRow['role
   }
 }
 
+/**
+ * "Edit details" (§2A.5; Tech Lead, 2026-12-22): fix a position, function or dates.
+ * Needs `membership.edit` at `function` scope or wider, so LCVP and above; Team
+ * Leaders (team scope) don't get it, the same way they don't get Move to team. Then
+ * the usual rule for one target: in reach, ranked below, not themselves.
+ */
+export function canEditDetails(
+  actor: Actor,
+  permissions: readonly Permission[],
+  target: TargetRole,
+): boolean {
+  return hasMinScope(permissions, 'membership', 'edit', 'function') && canActOnTarget(actor, permissions, 'membership', target)
+}
+
 export interface RowActions {
   /** Memberships of this person the actor may extend. */
   extendRoleIds: string[]
   /** Memberships of this person the actor may move between teams. */
   moveRoleIds: string[]
+  /** Memberships of this person the actor may correct with "Edit details". */
+  editRoleIds: string[]
 }
 
 /**
@@ -246,12 +262,14 @@ export function rowActions(
 ): RowActions {
   const extendRoleIds: string[] = []
   const moveRoleIds: string[] = []
+  const editRoleIds: string[] = []
   for (const role of row.roles) {
     const target = targetRoleOf(row, role)
     if (canExtendTerm(actor, permissions, target)) extendRoleIds.push(role.membershipId)
     if (canMoveToTeam(actor, permissions, target)) moveRoleIds.push(role.membershipId)
+    if (canEditDetails(actor, permissions, target)) editRoleIds.push(role.membershipId)
   }
-  return { extendRoleIds, moveRoleIds }
+  return { extendRoleIds, moveRoleIds, editRoleIds }
 }
 
 // ---------------------------------------------------------------------------
