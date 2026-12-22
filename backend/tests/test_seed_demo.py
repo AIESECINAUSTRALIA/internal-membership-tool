@@ -32,6 +32,7 @@ from app.seeds.seed_demo import (
     read_presenters_for,
     seed_demo,
 )
+from app.seeds.seed_metrics import seed_metric_catalog
 
 TODAY = date(2026, 12, 10)
 DOMAIN = "test-demo.invalid"
@@ -52,6 +53,9 @@ def seeded() -> Generator[Seeded, None, None]:
     session = Session(bind=connection, join_transaction_mode="create_savepoint")
     try:
         before = session.execute(select(func.coalesce(func.max(Person.id), 0))).scalar_one()
+        # The demo records the real metrics. CI migrates but doesn't seed, so load
+        # the catalog here (on a seeded database this inserts nothing).
+        seed_metric_catalog(session)
         summary = seed_demo(session, today=TODAY, presenters=[PRESENTER], email_domain=DOMAIN)
         yield Seeded(session, summary, before + 1)
     finally:

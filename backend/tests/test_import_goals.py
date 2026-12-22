@@ -1,6 +1,6 @@
-"""Importing MC's LC goals (MVP task 1.8). Uses the seeded metric catalog and two
-throwaway LCs inside the rolled-back `db_session`. Sheets are built in memory with
-made-up values."""
+"""Importing MC's LC goals (MVP task 1.8). Loads the metric catalog and two
+throwaway LCs inside the rolled-back `db_session`, so it passes on an empty CI
+database too. Sheets are built in memory with made-up values."""
 
 from datetime import date
 from pathlib import Path
@@ -22,9 +22,17 @@ from app.seeds.import_goals import (
     import_goals,
     main,
 )
+from app.seeds.seed_metrics import seed_metric_catalog
 
 YEAR = 2026
 CODES = ["TGA", "TGB"]
+
+
+@pytest.fixture(autouse=True)
+def metric_catalog(db_session: Session) -> None:
+    """The real catalog (`expa_ogv_open` and the rest). CI migrates but doesn't seed;
+    on a seeded database this inserts nothing."""
+    seed_metric_catalog(db_session)
 
 
 @pytest.fixture
