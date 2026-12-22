@@ -107,6 +107,17 @@ November, named by the year they mostly fall in (December 2025 – May 2026 is 2
 this table**, not code: nothing computes terms from dates,
 so if legislation changes the dates, only the rows change (MVP doc, section 11).
 
+**`level`** is `lc` or `mc` (CHECK `ck_term_level`), or NULL for "any level". It
+exists because MC terms overlap LC terms: when a membership is added without a term,
+the term covering its start date was picked by date alone, so an LC member added in
+September landed in the MC term. Now only terms of the entity's level count (plus
+NULL ones). Migration `0005` set the level on existing terms with the standard dates
+(1 Dec – 31 May and 1 Jun – 30 Nov: `lc`; 1 Aug – 31 Jul: `mc`); any other term kept
+NULL and needs its level set by hand. Choosing a term of
+the wrong level is refused ("The chosen term is an MC term. Choose an LC term.").
+The rule is `_resolve_term_id` in `app/repositories/membership.py`. Set the level on
+every new term.
+
 ### `position` / `function`
 
 Lookup tables for "what role" (LCP, LCVP, Team Leader, Member) and "which
@@ -789,6 +800,49 @@ measures on MC's goal sheet, and the EXPA numbers goals point at.
   recommend projects.
 - Event NPS is averaged across weeks, not weighted by the number of events. That's
   accepted for the demo.
+
+### The demo seed (`make seed-demo`)
+
+`backend/app/seeds/seed_demo.py` fills a database with a **fictional** AIESEC
+Australia for demos and local work (MVP task 1.7). The shape (who exists and what
+they record) is in `demo_plan.py`, which has no database code; `seed_demo.py` writes
+it.
+
+- **What it creates:** the LCs USYD, UNSW, UTS, MQ, MU, MON, RMIT and UWA plus the
+  MC (with short codes and EXPA office ids; Murdoch is not seeded), the terms 26.1,
+  26.2, 27.1, 27.2 and MC 2026/27, about 105 people, weekly KPI records from the
+  week of 1 June 2026 to last week, and function, team and member goals for MU.
+  - MU is in full: an LCP, seven LCVPs, seven teams (oGV, oGTa, BnM) and BD/ER
+    members. Other LCs have an LCP, oGV and BnM LCVPs and a few members.
+  - The MC has an MCP, MCVPs for BD, BnM, oGX and OD, one MCVP with a double role
+    (MX and FnG: one person, two memberships), and three MC Directors as regional
+    directors (NSW, VIC, WA RD). There is no region field, so their region exists
+    only in the demo's roster. *Open:* should an RD only see their state's LCs?
+- **Fictional only:** names come from fixed lists, and emails are at `@demo.invalid`,
+  a domain that can never receive mail (RFC 2606). That domain is also how the seed
+  recognises its own data.
+- **The same every time:** a fixed random seed (2026), so every laptop gets the same
+  demo. Each weekly value has its own random stream (person, metric, week), so seeding
+  a week later adds a week without changing earlier numbers. Changing a rule in
+  `demo_plan.py` changes every number.
+- **Through the app's own rules:** everything goes through `add_member`,
+  `create_team`, `record_kpi` and `set_goal`. The one exception is the first MC
+  President, inserted directly because adding anyone needs an actor with permission;
+  that is audit-logged as `seed.bootstrap`.
+- **Refuses to run twice.** There is no reset option: the audit log is append-only and
+  people are never hard-deleted. To start over locally:
+  `docker compose down -v && make bootstrap && make seed-demo` (this wipes the local
+  database).
+- **Presenters:** real people who will present sign in as themselves. List them in
+  `backend/app/seeds/presenters.local.csv` (git-ignored, **never commit it**) with the
+  columns `email,full_name,lc_short_code,position_key,function_key` (`MC` for the MC;
+  empty function for LCP, MCP or MCD). Each gets a 27.1 membership, or the MC term
+  for an MC position. The file is checked before anything is written (codes, a
+  position that suits the LC or MC, functions for VPs and none for presidents and
+  directors, one row per person except an MC double role), and an error names the
+  line. It's also listed in `backend/.dockerignore`, so no image carries it. One
+  person can't hold an LC and an MC membership at the same time (spec §3.6), so use
+  two people to show both views.
 
 ## Known differences from the spec
 

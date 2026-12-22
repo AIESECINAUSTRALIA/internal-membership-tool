@@ -67,7 +67,13 @@ def world(db_session: Session) -> _World:
 
 
 def _goal_count(db: Session) -> int:
-    return db.execute(select(func.count()).select_from(KpiGoal)).scalar_one()
+    """Goals on this file's test KPI only (the local database may hold demo goals)."""
+    return db.execute(
+        select(func.count())
+        .select_from(KpiGoal)
+        .join(Attribute, Attribute.id == KpiGoal.attribute_id)
+        .where(Attribute.key.like("test_%"))
+    ).scalar_one()
 
 
 def test_set_goal_creates_row(db_session: Session, world: _World) -> None:

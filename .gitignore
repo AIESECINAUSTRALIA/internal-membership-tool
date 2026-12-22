@@ -123,3 +123,6 @@ Thumbs.db
 # Real data exports (spreadsheets, CSVs from the national dashboard). Never commit.
 /*.xlsx
 /*.csv
+
+# Demo presenters: real names and emails for the demo seed (MVP task 1.7). Never commit.
+backend/app/seeds/presenters.local.csv

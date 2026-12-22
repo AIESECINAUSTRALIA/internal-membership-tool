@@ -635,9 +635,9 @@ def assign_membership(
         if team is None or team.lc_id != lc.id or team.function_id != (fn.id if fn else None):
             return _rejected("Choose a team in the same LC and function.")
 
-    resolved_term_id = _resolve_term_id(session, term_id, start_date)
+    resolved_term_id = _resolve_term_id(session, term_id, start_date, lc_type=lc.type)
     if resolved_term_id is None:
-        return _rejected(no_term_message(session, term_id))
+        return _rejected(no_term_message(session, term_id, lc_type=lc.type))
 
     conflict = membership_conflict(
         session,
@@ -830,7 +830,7 @@ def correct_membership(
     new_term_id = m.term_id
     term = session.get(Term, m.term_id)
     if term is None or not (term.start_date <= new_start <= term.end_date):
-        resolved = _resolve_term_id(session, None, new_start)
+        resolved = _resolve_term_id(session, None, new_start, lc_type=lc.type)
         if resolved is None:
             return _rejected("No term covers that start date.")
         new_term_id = resolved

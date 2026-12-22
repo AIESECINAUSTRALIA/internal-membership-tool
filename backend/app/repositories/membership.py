@@ -31,7 +31,7 @@ from app.core.permissions import (
     resolve_widest_scope,
 )
 from app.models.membership import Membership, Team, TeamMember
-from app.models.org import LC, Function, Position, Term
+from app.models.org import LC, Function, LCType, Position, Term
 from app.models.person import SIGN_IN_BLOCKED, Person, PersonStatus
 from app.repositories.lc import refresh_person_timezone
 
@@ -164,31 +164,61 @@ def _audit_actor(actor_memberships: Sequence[MembershipContext]) -> dict[str, in
     }
 
 
-def _resolve_term_id(session: Session, term_id: int | None, start_date: date) -> int | None:
+def _term_level(lc_type: LCType) -> str:
+    """The `term.level` that suits an entity: 'lc' for an LC, 'mc' for the MC."""
+    return "mc" if lc_type == LCType.MC else "lc"
+
+
+def _term_suits(term: Term, lc_type: LCType) -> bool:
+    """A term suits an entity if its level matches, or it has no level (any level)."""
+    return term.level is None or term.level == _term_level(lc_type)
+
+
+def _resolve_term_id(
+    session: Session, term_id: int | None, start_date: date, *, lc_type: LCType
+) -> int | None:
     """The term a new membership belongs to, or None if there isn't a valid one.
 
-    An explicit `term_id` must exist and cover `start_date` (callers turn None into
-    a message with `no_term_message`); otherwise the term covering `start_date`
-    (the latest-starting one if several overlap; the newest-created one if
-    they also start on the same day, so the choice is never arbitrary).
+    Only terms of the entity's level count (`term.level`; NULL counts for both).
+    This matters because MC terms (1 Aug – 31 Jul) overlap LC terms: without it,
+    an LC member added in September would land in the MC term.
+
+    An explicit `term_id` must exist, suit `lc_type` and cover `start_date`
+    (callers turn None into a message with `no_term_message`). Otherwise the term
+    covering `start_date` (the latest-starting one if several overlap; the
+    newest-created one if they also start on the same day, so the choice is never
+    arbitrary).
     """
     if term_id is not None:
         term = session.get(Term, term_id)
-        covers = term is not None and term.start_date <= start_date <= term.end_date
-        return term_id if covers else None
+        fits = (
+            term is not None
+            and _term_suits(term, lc_type)
+            and term.start_date <= start_date <= term.end_date
+        )
+        return term_id if fits else None
     stmt = (
         select(Term.id)
-        .where(Term.start_date <= start_date, Term.end_date >= start_date)
+        .where(
+            Term.start_date <= start_date,
+            Term.end_date >= start_date,
+            or_(Term.level.is_(None), Term.level == _term_level(lc_type)),
+        )
         .order_by(Term.start_date.desc(), Term.id.desc())
         .limit(1)
     )
     return session.execute(stmt).scalar_one_or_none()
 
 
-def no_term_message(session: Session, term_id: int | None) -> str:
+def no_term_message(session: Session, term_id: int | None, *, lc_type: LCType) -> str:
     """The rejection text for when `_resolve_term_id` finds no term."""
+    term = session.get(Term, term_id) if term_id is not None else None
+    if term is not None and not _term_suits(term, lc_type):
+        if lc_type == LCType.MC:
+            return "The chosen term is an LC term. Choose an MC term."
+        return "The chosen term is an MC term. Choose an LC term."
     # A term that exists but doesn't cover the start date gets its own wording.
-    if term_id is not None and session.get(Term, term_id) is not None:
+    if term is not None:
         return "The start date isn't inside the chosen term."
     return "No term covers that start date."
 
@@ -594,9 +624,12 @@ def add_member(
         if team is None or team.lc_id != lc.id or team.function_id != (func.id if func else None):
             return {"status": "rejected", "message": "Choose a team in the same LC and function."}
 
-    resolved_term_id = _resolve_term_id(session, term_id, start_date)
+    resolved_term_id = _resolve_term_id(session, term_id, start_date, lc_type=lc.type)
     if resolved_term_id is None:
-        return {"status": "rejected", "message": no_term_message(session, term_id)}
+        return {
+            "status": "rejected",
+            "message": no_term_message(session, term_id, lc_type=lc.type),
+        }
 
     clean_email = email.strip().lower()
 

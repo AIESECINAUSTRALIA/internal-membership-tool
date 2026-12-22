@@ -29,6 +29,9 @@ seed: ## Load lookups, placeholder custom fields and the metric catalog
 	$(DC) run --rm backend uv run python -m app.seeds.seed_attributes
 	$(DC) run --rm backend uv run python -m app.seeds.seed_metrics
 
+seed-demo: ## Fill an empty database with the fictional demo (dev only)
+	$(DC) run --rm backend uv run python -m app.seeds.seed_demo
+
 test: test-backend test-frontend ## Run all tests
 
 expa-explore: ## Print what EXPA returns (counts only; needs EXPA_ACCESS_TOKEN in .env)
@@ -55,5 +58,5 @@ shell-backend: ## Shell into the backend container
 psql: ## psql into the database
 	$(DC) exec db sh -c 'psql -U $$POSTGRES_USER -d $$POSTGRES_DB'
 
-.PHONY: help bootstrap up down logs migrate migration seed expa-explore test test-backend \
+.PHONY: help bootstrap up down logs migrate migration seed seed-demo expa-explore test test-backend \
         test-frontend lint format shell-backend psql

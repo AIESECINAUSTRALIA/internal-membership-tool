@@ -550,7 +550,10 @@ def _counts_as_member(fx: Fixture, ref_date: date) -> tuple[bool, bool, bool]:
         membership_repo.build_membership_context(fx.session, m)
         for m in fx.actors["mcp"].active_memberships
     ]
-    summary = membership_repo.list_members_summary(fx.session, contexts, as_of=ref_date)
+    # One big page: the local database may also hold the demo's 100+ people.
+    summary = membership_repo.list_members_summary(
+        fx.session, contexts, as_of=ref_date, page_size=100_000
+    )
     in_directory = any(row["personId"] == str(fx.target.id) for row in summary["rows"])
     has_active = bool(
         membership_repo.get_active_memberships_for_person(fx.session, fx.target.id, as_of=ref_date)

@@ -5,3 +5,5 @@ __pycache__
 .mypy_cache
 .ruff_cache
 .git
+# Demo presenters: real names and emails (MVP task 1.7). Never in an image.
+app/seeds/presenters.local.csv

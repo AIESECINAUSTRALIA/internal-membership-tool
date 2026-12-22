@@ -72,11 +72,17 @@ class Term(Base):
     """A cycle (e.g. a semester or year) used to time-scope memberships."""
 
     __tablename__ = "term"
+    __table_args__ = (CheckConstraint("level IN ('lc', 'mc')", name="ck_term_level"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
+    # 'lc' or 'mc': which kind of entity the term is for. MC terms (1 Aug – 31 Jul)
+    # overlap LC terms (1 Dec – 31 May, 1 Jun – 30 Nov), so a new membership only
+    # looks at terms of its own level. NULL means "any level", for terms made
+    # before this column existed.
+    level: Mapped[str | None] = mapped_column(String(5), nullable=True)
 
 
 class Position(Base):

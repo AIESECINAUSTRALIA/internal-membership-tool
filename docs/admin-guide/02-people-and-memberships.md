@@ -157,7 +157,7 @@ You'll see every membership they have ever had:
 |---|---|
 | **LC**, **Position**, **Function** | Where and as what. |
 | **Team** | The team they are in, if any. |
-| **Term** | The term the membership belongs to. |
+| **Term** | The term the membership belongs to. LCs use LC terms (1 Dec – 31 May, 1 Jun – 30 Nov); the MC uses MC terms (1 Aug – 31 Jul). |
 | **Start**, **End** | The dates, as day/month/year. |
 | **Status** | **Current** (running today), **Upcoming** (starts later) or **Ended**. |
 
@@ -315,6 +315,7 @@ wrong account again.
 | "This person already holds that function in this LC for overlapping dates." | They already have that function in that LC at the same time. | Correct or end the other membership, or choose different dates. |
 | "This person can't be added. Contact your MC." | An LC membership can't overlap an MC one. | Change the dates, or end the MC membership first. |
 | "No term covers that start date." | No term has been set up for that date. | Choose a start date inside a term. |
+| "The chosen term is an MC term. Choose an LC term." (or the reverse) | LC memberships go in LC terms, MC memberships in MC terms. | Choose a term of the right kind, or leave the term empty so it's picked from the start date. |
 | "These dates overlap this person's membership in another LC. Correct or end that one first." | A correction would clash with their membership elsewhere. | Correct or end the other one first. |
 | "This membership has been in a team of its current function. End it and assign a new one instead, so the team history stays right." | You tried to change the function after a team. | End it and assign a new one. |
 | "A team row of this membership ended before that start date. Choose an earlier start date, or end this membership and assign a new one." | The new start date is after a team period already finished. | Choose an earlier date, or end and assign a new one. |

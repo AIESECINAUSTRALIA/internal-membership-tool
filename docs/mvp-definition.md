@@ -163,7 +163,8 @@ people and memberships one at a time.
    17 agreed functions.
 2. **Demo catalog:** the KPIs from D1 as `attribute` rows, plus a `home_chart_default`
    per function.
-3. **Demo seed script** (`make seed-demo`, idempotent): every Australian LC and the MC,
+3. **Demo seed script** (`make seed-demo`; built in task 1.7, which changed some of the
+   details below: 8 LCs, `@demo.invalid` addresses, history from June 2026): every Australian LC and the MC,
    with state and EXPA office id. LC terms 26.1 / 26.2 / 27.1 and the MC term 2026/27. **MU in full** (LCP, an LCVP per main
    function, 2–3 teams per function, about 40 members). The other LCs light (5–10 members
    each, fewer metrics). An MC team (MCP, MCVPs). About 80–100 fictional people in total with `@aiesec.net`-style addresses that can't
@@ -622,22 +623,22 @@ tested locally against the real backend.
 |---|---|---|---|
 | 0 | EXPA explored, metric list filled in, existing tool read | 1 (done) | 1 |
 | L | Local dev sign-in as a seeded person (build plan L) | 1 (done) | 2 |
-| 1 | Schema: `function_metric`, metric aggregation, weeks (Mon–Sun, calculated), `kpi_goal` with levels, `lc.expa_office_id`. Seed alignment, real metric catalog, MU/MC demo seed, **goal import** | 7.75 | 9.75 |
-| 2 | Membership fixes: only what the demo clicks (part 5) | 1.5 | 11.25 |
-| 3 | Tracking per week (Mon–Sun), no team grid (part 6), **plus setting goals for function, team and member (section 11)** | 6 | 17.25 |
-| 4 | `make expa-sync` + exchange funnel (part 3) | 3 | 20.25 |
-| 5 | Data page: GvA tables like the sheet (productivity + oGV performance), **goal levels**, date range, MC/LC. Simple chart, no builder (part 7) | 5 | 25.25 |
-| 6 | SONA: question/submission/answer tables, seeded questions, monthly form with that month's data, submit, MC compiled view, 2–3 linked number questions (section 9) | 6 | 31.25 |
-| 7 | Home: GvA tiles + the existing chart (part 4) | 1 | 32.25 |
-| 8 | EXPA sign-in live test + Settings check (parts 1, 8) | 1 | 33.25 |
-| 9 | Full click-through rehearsal, fixes | 1.5 | 34.75 |
+| 1 | Schema: `function_metric`, metric aggregation, weeks (Mon–Sun, calculated), `kpi_goal` with levels, `lc.expa_office_id`, term levels. Seed alignment, real metric catalog, MU/MC demo seed, **goal import** | 8.25 | 10.25 |
+| 2 | Membership fixes: only what the demo clicks (part 5) | 1.5 | 11.75 |
+| 3 | Tracking per week (Mon–Sun), no team grid (part 6), **plus setting goals for function, team and member (section 11)** | 6 | 17.75 |
+| 4 | `make expa-sync` + exchange funnel (part 3) | 3 | 20.75 |
+| 5 | Data page: GvA tables like the sheet (productivity + oGV performance), **goal levels**, date range, MC/LC. Simple chart, no builder (part 7) | 5 | 25.75 |
+| 6 | SONA: question/submission/answer tables, seeded questions, monthly form with that month's data, submit, MC compiled view, 2–3 linked number questions (section 9) | 6 | 31.75 |
+| 7 | Home: GvA tiles + the existing chart (part 4) | 1 | 32.75 |
+| 8 | EXPA sign-in live test + Settings check (parts 1, 8) | 1 | 33.75 |
+| 9 | Full click-through rehearsal, fixes | 1.5 | 35.25 |
 
 Steps 0 (exploring, 1 h) and L (dev sign-in, 1 h) are done, 2026-12-09. The sheet
 importer (real productivity history) moves to post-demo, so the demo's real data is the
 EXPA numbers and MC's goals.
 
 **Goals at every level were added on 2026-12-09 (+3.75 h), and the metric catalog grew
-(+0.5 h, metric descriptions and owners). The plan is now 4.75 h over the 30 h budget.** **Decided (Tech Lead, 2026-12-09): keep everything for now.** If time
+(+0.5 h, metric descriptions and owners). The plan is now 4.75 h over the 30 h budget.** Term levels in 1.7 (2026-12-22) added 0.5 h: 5.25 h over. **Decided (Tech Lead, 2026-12-09): keep everything for now.** If time
 runs short, cut in this order:
 
 | Cut | Saves | What the demo loses |
@@ -766,23 +767,31 @@ TL and an MCVP to test anything.
   - LC-level performance metrics for SONA (section 9), seeded inactive in Tracking because
     they come from SONA: `total_revenue` (sum), `hr_size` (latest), `new_contracts` (sum).
   - Done when: `make seed` loads the catalog, and the oGV function shows 5 metrics.
-- [ ] **1.7 Demo seed** (2 h)
-  - `make seed-demo`, refusing to run unless the DB has no demo data (`--reset` wipes demo
-    rows only, by a marker). Everything goes through repository functions.
-  - LCs from section 3 with state, office ID and short code. MC. LC terms 26.1 (1 Dec 2025 –
-    31 May 2026), 26.2 (1 Jun – 30 Nov 2026) and 27.1 (1 Dec 2026 – 31 May 2027, the term
-    running at the showcase); the MC term 2026/27 (1 Aug 2026 – 31 Jul 2027; MC terms run
-    August to July). Section 11.
-  - **MU:** LCP, LCVPs for oGV, oGTa, BnM, BD, ER, FnG, TM; 2–3 teams per exchange and
-    marketing function, about 40 members. **Other LCs:** 5–10 members each. **MC:** MCP and
-    MCVPs.
-  - Weekly `kpi_record` values from Jan 2026 to last week, with a believable trend and some
-    weeks missing. **Member, team and function goals** for MU's lead measures (a little above
-    the typical actual), so the levels in section 11 show. LC goals come from 1.8.
-  - Presenters: emails from a git-ignored `backend/app/seeds/presenters.local.csv` get
-    memberships (e.g. MU LCP + an MC position), so EXPA sign-in works for them.
-  - Done when: `make seed-demo` runs on a fresh DB in under a minute, and dev-login as MU's
-    oGV LCVP shows data.
+- [x] **1.7 Demo seed** (2.5 h, done 2026-12-22; +0.5 h for term levels)
+  - `make seed-demo` (`backend/app/seeds/seed_demo.py`, shape in `demo_plan.py`).
+    Everything goes through repository functions; only the first MCP is inserted
+    directly (audited as `seed.bootstrap`). Details: `docs/data-model.md`, "The demo seed".
+  - **No `--reset`.** The audit log is append-only and people are never hard-deleted, so
+    "delete demo rows" would fight the design. It refuses if any `@demo.invalid` person
+    exists; to start over locally: `docker compose down -v && make bootstrap && make seed-demo`.
+  - **Term levels:** `term.level` (`lc` / `mc`, NULL = any). MC terms overlap LC terms, and
+    a September LC member used to land in the MC term (a real bug in Add member, fixed).
+  - LCs USYD, UNSW, UTS, MQ, MU, MON, RMIT, UWA and the MC, with state, office id and short
+    code. Murdoch is not seeded (Tech Lead, 2026-12-10). LC terms 26.1, 26.2, 27.1, 27.2;
+    MC term 2026/27 (1 Aug 2026 – 31 Jul 2027).
+  - **MU:** LCP, LCVPs for oGV, oGTa, BnM, BD, ER, FnG, MX; 7 teams (oGV 3, oGTa 2,
+    BnM 2); about 43 people. **Other LCs:** 6–9 each. **MC:** MCP; MCVPs for BD, BnM, oGX,
+    OD, and one MCVP with the double role MX & FnG; MCDs as regional directors (NSW, VIC,
+    WA RD, no function). *Open (post-demo):* should an RD only see their state's LCs?
+  - Weekly records from the week of 1 June 2026 (term 26.2) to last week, with a rise
+    through each term, dips in exam weeks and the December holidays, and ~15% of weeks
+    missing. Member, team and function goals for MU, 10–20% above the typical actual.
+    LC goals come from 1.8.
+  - Presenters: `backend/app/seeds/presenters.local.csv` (git-ignored), columns
+    `email,full_name,lc_short_code,position_key,function_key`. One person can't hold an
+    LC and an MC membership at once (spec §3.6), so "MU LCP + an MC position" needs two
+    people.
+  - Result on a fresh DB: 104 people, 195 memberships, 6,289 records, 2,268 goals, 8.3 s.
 - [ ] **1.8 `make import-goals`** (1 h)
   - Reads a CSV export of MC's goal sheet ("LC Goals" layout: portfolio, metric, then one
     column per LC × month). A git-ignored mapping from sheet metric names to metric keys

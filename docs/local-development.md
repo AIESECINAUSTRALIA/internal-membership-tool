@@ -315,6 +315,22 @@ chat or ticket, or otherwise exposed.
 
 ---
 
+## Demo data
+
+`make seed-demo` fills your local database with a fictional AIESEC Australia: 8 LCs
+and the MC, about 105 people, weekly KPI records from June 2026 and goals for MU. It
+takes about 10 seconds. Details: `docs/data-model.md`, "The demo seed".
+
+- Run it after `make bootstrap` (or `make migrate seed`). It refuses if demo data is
+  already there.
+- To see it, use the local dev sign-in (`DEV_LOGIN_ENABLED=true`, `VITE_AUTH_MODE=dev`;
+  `docs/auth.md`, "Local dev sign-in") and pick **Hana Hart**, MU's oGV LCVP. Home
+  shows the oGV chart with data.
+- To start over: `docker compose down -v && make bootstrap && make seed-demo`. This
+  **wipes your local database**.
+- Never run it against a database with real members on it, and never commit
+  `backend/app/seeds/presenters.local.csv`.
+
 ## Using the real backend for Profile
 
 Profile's custom fields (`getMyCustomFields`, `updateMyCustomFields`) come from the real

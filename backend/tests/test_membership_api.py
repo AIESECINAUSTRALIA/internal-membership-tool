@@ -463,9 +463,19 @@ def _add_payload(seed: Seed, **overrides: Any) -> dict[str, Any]:
 
 
 def _create_audit_count(db_session: Session) -> int:
+    """`membership.create` entries for this file's test LCs only.
+
+    Tests run against the local database, which may also hold the demo (`make
+    seed-demo`), so counting every entry would count its members too.
+    """
     return (
         db_session.scalar(
-            select(func.count()).select_from(AuditLog).where(AuditLog.action == "membership.create")
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.action == "membership.create",
+                AuditLog.summary.like("Added member to LC test-%"),
+            )
         )
         or 0
     )
@@ -696,6 +706,11 @@ def test_add_member_resolves_term_from_start_date(
     client_with_actor: Fixture, db_session: Session
 ) -> None:
     client, _, seed = client_with_actor
+    # The latest-starting term covering the date wins. It starts after any term the
+    # local database may already have for that date (e.g. the demo's 26.2).
+    later_term = Term(name="test-late", start_date=date(2026, 10, 15), end_date=date(2026, 12, 31))
+    db_session.add(later_term)
+    db_session.flush()
     payload = _add_payload(seed, startDate="2026-11-01")
     del payload["termId"]
 
@@ -705,7 +720,7 @@ def test_add_member_resolves_term_from_start_date(
     created = db_session.execute(
         select(Membership).join(Person).where(Person.aiesec_email == payload["email"])
     ).scalar_one()
-    assert created.term_id == seed.term.id
+    assert created.term_id == later_term.id
 
 
 def test_add_member_rejects_date_outside_any_term(client_with_actor: Fixture) -> None:
