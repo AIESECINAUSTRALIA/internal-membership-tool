@@ -173,7 +173,8 @@ Use this to give a person access, or to add a new role.
 1. Choose the person, then click **Assign membership**.
 2. Choose the **LC**, then the **Position**, then the **Function**. Each list depends on
    the one before: the positions offered fit the LC (an LC position for an LC, an MC
-   position for the MC).
+   position for the MC). An **LC President** or **MC President** has no function, so the
+   Function field disappears when you pick one.
 3. Set the **Start date** and **End date**. Both are needed. The end date is usually the
    end of their term.
 4. Click **Assign**.
@@ -317,6 +318,8 @@ wrong account again.
 | "No term covers that start date." | No term has been set up for that date. | Choose a start date inside a term. |
 | "The chosen term is an MC term. Choose an LC term." (or the reverse) | LC memberships go in LC terms, MC memberships in MC terms. | Choose a term of the right kind, or leave the term empty so it's picked from the start date. |
 | "These dates overlap this person's membership in another LC. Correct or end that one first." | A correction would clash with their membership elsewhere. | Correct or end the other one first. |
+| "The President function is only for the LCP and MCP." | You chose the President function for another position. | Choose the person's real function. Presidents themselves have no function. |
+| "Choose a function for this position." | You changed an LC or MC President to a position that needs a function. | Choose their function too. |
 | "This membership has been in a team of its current function. End it and assign a new one instead, so the team history stays right." | You tried to change the function after a team. | End it and assign a new one. |
 | "A team row of this membership ended before that start date. Choose an earlier start date, or end this membership and assign a new one." | The new start date is after a team period already finished. | Choose an earlier date, or end and assign a new one. |
 | "A membership can't end before it started." | The end date is before the start date. | Choose a later date. |

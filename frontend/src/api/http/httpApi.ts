@@ -2,8 +2,8 @@
  * Real HTTP implementation of the `Api` interface (Spec §2A.5 — ticket DEV-0043).
  *
  * Wired to the real backend so far:
- *   listMembers, addMember, getMembershipDetail, extendTerm, moveToTeam,
- *   correctMemberDetails (§2A.5)
+ *   getReferenceData, listMembers, addMember, getMembershipDetail, extendTerm,
+ *   moveToTeam, correctMemberDetails (§2A.5)
  *   getMyCustomFields, updateMyCustomFields, getMyMembershipHistory (Profile, §2A.9 — DEV-0045)
  *
  * Every other method comes from `options.fallback` (today, the mock), so the rest
@@ -16,6 +16,7 @@
  * may have expired or been revoked.
  *
  * URL SHAPE (backend route → frontend method):
+ *   GET  /api/v1/reference/membership-options → getReferenceData
  *   POST /api/v1/members/summary           → listMembers
  *   POST /api/v1/members                   → addMember
  *   GET  /api/v1/members/:id               → getMembershipDetail
@@ -33,10 +34,7 @@
 
 import type {
   ActionResult,
-  Lc,
   ReferenceData,
-  Team,
-  Term,
   AddMemberInput,
   AddMemberResult,
   Api,
@@ -216,7 +214,7 @@ function toActionResult(result: { status?: string; message?: string }): ActionRe
 
 /**
  * Creates an `Api` implementation that:
- * - Calls the real FastAPI backend for the membership-summary and Profile methods.
+ * - Calls the real FastAPI backend for the Membership page, Profile and Admin people methods.
  * - Uses `options.fallback` for everything else (getMe, signIn, signOut, admin, …).
  */
 export function createHttpApi(options: HttpApiOptions): Api {
@@ -226,21 +224,13 @@ export function createHttpApi(options: HttpApiOptions): Api {
     ...options.fallback,
 
     /**
-     * LCs, terms and teams come from the backend, so their ids are real database
-     * ids. Positions and functions still come from the fallback (the mock), even
-     * though the backend now has `GET /api/v1/positions` and `/api/v1/functions`
-     * (DEV-0049): the admin Positions & functions screen and Add member's lists are
-     * not wired to them yet. KNOWN GAP: the mock's keys and the backend's only partly
-     * agree (functions: only `ogv` and `bd` match today). See docs/data-model.md
-     * "Known differences". The signed-in person's own positions are NOT affected:
-     * `/me` sends them with their settings from the database (api/expaSession.ts).
+     * Every list the Membership page and Add member pick from (LCs, terms, teams,
+     * positions, functions) comes from the backend, so ids and keys are the
+     * database's (step 2.1). There is deliberately no fallback to the mock: a failed
+     * call throws, and pages show their not-loaded state instead of mock ids.
      */
     async getReferenceData(): Promise<ReferenceData> {
-      const [fromBackend, local] = await Promise.all([
-        http.get<{ lcs: Lc[]; terms: Term[]; teams: Team[] }>('/api/v1/reference/membership-options'),
-        options.fallback.getReferenceData(),
-      ])
-      return { ...local, lcs: fromBackend.lcs, terms: fromBackend.terms, teams: fromBackend.teams }
+      return http.get<ReferenceData>('/api/v1/reference/membership-options')
     },
 
     // -------------------------------------------------------------------

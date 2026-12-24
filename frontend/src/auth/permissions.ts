@@ -413,9 +413,18 @@ export function fixedTeam(
 }
 
 /**
- * Functions offered for a position. Presidential positions use the President function
- * and nobody else does (see `Position.presidential`). A team-scope adder is fixed to
- * their team's function.
+ * Functions a membership in this position can have. Presidents (LCP, MCP) have none,
+ * so the forms show no Function field for them, and nobody else gets the President
+ * function (Tech Lead, 2026-12-24; the backend's `function_for_position`).
+ */
+export function functionsForPosition(functions: readonly FunctionDef[], position: Position | undefined): FunctionDef[] {
+  if (position?.presidential) return []
+  return functions.filter((f) => f.active && !f.presidentOnly)
+}
+
+/**
+ * Functions offered for a position in Add member: `functionsForPosition`, and a
+ * team-scope adder is fixed to their team's function.
  */
 export function addableFunctions(
   actor: Actor,
@@ -423,7 +432,7 @@ export function addableFunctions(
   functions: readonly FunctionDef[],
   position: Position,
 ): FunctionDef[] {
-  const fitting = functions.filter((f) => f.active && f.presidentOnly === position.presidential)
+  const fitting = functionsForPosition(functions, position)
   const team = fixedTeam(actor, permissions)
   if (team) return fitting.filter((f) => f.key === team.functionKey)
   return fitting

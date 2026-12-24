@@ -4,6 +4,8 @@ import pytest
 
 from app.core.permissions import (
     POSITION_RANKS,
+    PRESIDENT_FUNCTION_ONLY,
+    PRESIDENT_HAS_NO_FUNCTION,
     MembershipContext,
     can_act_on_target,
     can_add_member,
@@ -15,6 +17,7 @@ from app.core.permissions import (
     can_manage_person,
     can_move_to_team,
     can_view_membership,
+    function_for_position,
     position_level,
     resolve_widest_scope,
 )
@@ -493,3 +496,27 @@ def test_can_edit_position_uses_highest_membership() -> None:
 
 def test_nobody_without_a_membership_can_edit_positions() -> None:
     assert can_edit_position([], current_rank=None, new_rank=1) is False
+
+
+# ---------------------------------------------------------------------------
+# Presidents have no function (Tech Lead, 2026-12-24)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sent", [None, "", "president"])
+def test_president_gets_no_function(sent: str | None) -> None:
+    assert function_for_position("lcp", sent) == (None, None)
+    assert function_for_position("mcp", sent) == (None, None)
+
+
+def test_president_cannot_hold_another_function() -> None:
+    assert function_for_position("lcp", "ogv") == (None, PRESIDENT_HAS_NO_FUNCTION)
+
+
+def test_only_presidents_take_the_president_key() -> None:
+    assert function_for_position("lcvp", "president") == (None, PRESIDENT_FUNCTION_ONLY)
+
+
+def test_other_positions_keep_their_function() -> None:
+    assert function_for_position("member", "ogv") == ("ogv", None)
+    assert function_for_position("member", None) == (None, None)

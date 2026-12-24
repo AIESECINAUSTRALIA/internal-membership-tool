@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import engine
 from app.models.kpi import KpiRecord
-from app.models.membership import Membership
+from app.models.membership import Membership, Team, TeamMember
 from app.models.org import LC, Function, Position, Term
 from app.models.person import Person
 from app.models.privacy import AuditLog
@@ -288,3 +288,26 @@ def test_numbers_do_not_change_when_a_week_passes(seeded: Seeded) -> None:
     earlier = week_values(DOMAIN)
     assert earlier
     assert week_values("test-demo-later.invalid") == earlier
+
+
+def test_every_mu_team_names_its_team_leader(seeded: Seeded) -> None:
+    """Each demo team has one TL; the team must say so (`team.leader_membership_id`).
+
+    Add member's team picker shows the leader's name, and Edit details refuses to
+    move a TL who leads a team: both read this column, not the team rows.
+    """
+    db = seeded.session
+    team_leader = _key_id(db, Position, "team_leader")
+    teams = db.execute(select(Team).where(Team.lc_id == _lc(db, "MU").id)).scalars().all()
+
+    assert teams
+    for team in teams:
+        assert team.leader_membership_id is not None, team.name
+        leader = db.get(Membership, team.leader_membership_id)
+        assert leader is not None and leader.position_id == team_leader, team.name
+        in_team = db.execute(
+            select(TeamMember.id).where(
+                TeamMember.team_id == team.id, TeamMember.membership_id == leader.id
+            )
+        ).first()
+        assert in_team is not None, team.name

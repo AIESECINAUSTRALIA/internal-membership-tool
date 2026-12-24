@@ -20,6 +20,7 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -31,7 +32,7 @@ from app.api.deps import (
 from app.core.auth import AuthenticatedUser
 from app.main import app
 from app.models.membership import Membership, Team
-from app.models.org import LC, Function, LCType, Term
+from app.models.org import LC, Function, LCType, Position, Term
 from app.models.person import Person
 from tests.helpers import (
     make_function,
@@ -181,3 +182,65 @@ def test_options_leave_out_teams_whose_term_has_ended(
     team_ids = {t["id"] for t in body["teams"]}
     assert str(old_team.id) not in team_ids
     assert str(seeded.led_team.id) in team_ids
+
+
+# ---------------------------------------------------------------------------
+# Positions and functions (step 2.1): the Membership page no longer reads the mock
+# ---------------------------------------------------------------------------
+
+
+def test_options_list_active_positions_and_every_function(
+    client: TestClient, seeded: Seeded, db_session: Session
+) -> None:
+    make_position(db_session, key="test_ref_old", label="Retired Position", rank=2).active = False
+    make_function(db_session, key="test_ref_retired", label="Retired Fn").active = False
+    db_session.flush()
+
+    body = client.get(URL).json()
+
+    tl = next(p for p in body["positions"] if p["key"] == "test_ref_tl")
+    assert tl == {
+        "key": "test_ref_tl",
+        "label": "Test Team Leader",
+        "level": "lc",
+        "rank": 3,
+        "canAddSameRank": False,
+        "presidential": False,
+        "homeChartScope": "team",
+        "holdsTeam": False,
+    }
+    assert "test_ref_old" not in {p["key"] for p in body["positions"]}
+    ogv = next(f for f in body["functions"] if f["key"] == "test_ref_ogv")
+    assert ogv == {
+        "key": "test_ref_ogv",
+        "label": "Test oGV",
+        "active": True,
+        "presidentOnly": False,
+    }
+    assert any(f["key"] == "test_ref_retired" and f["active"] is False for f in body["functions"])
+
+
+def test_options_mark_presidents_and_the_president_function(
+    client: TestClient, db_session: Session
+) -> None:
+    # Seeded rows on a local database; created here on an empty CI one.
+    if (
+        db_session.execute(select(Position).where(Position.key == "lcp")).scalar_one_or_none()
+        is None
+    ):
+        make_position(db_session, key="lcp", label="LC President (LCP)", rank=4)
+    if (
+        db_session.execute(select(Function).where(Function.key == "president")).scalar_one_or_none()
+        is None
+    ):
+        make_function(db_session, key="president", label="President")
+
+    body = client.get(URL).json()
+
+    assert next(p for p in body["positions"] if p["key"] == "lcp")["presidential"] is True
+    assert next(f for f in body["functions"] if f["key"] == "president")["presidentOnly"] is True
+
+
+def test_options_positions_are_sorted_by_rank(client: TestClient, seeded: Seeded) -> None:
+    ranks = [p["rank"] for p in client.get(URL).json()["positions"]]
+    assert ranks == sorted(ranks)

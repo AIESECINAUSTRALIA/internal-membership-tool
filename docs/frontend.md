@@ -66,8 +66,9 @@ the product title instead.
 3. Delete `api/mock/`, and the `?as=` persona code in `api/index.ts`.
 
 **Where it stands.** In `expa` mode (`docs/auth.md`), `api/http/httpApi.ts` sends
-these to the real backend: the membership-summary methods, the LCs/terms/teams in
-`getReferenceData`, and Profile's custom fields (`getMyCustomFields`,
+these to the real backend: the membership-summary methods, all of
+`getReferenceData` (LCs, terms, teams, positions and functions, with no mock
+fallback since step 2.1), and Profile's custom fields (`getMyCustomFields`,
 `updateMyCustomFields`, backend `/api/v1/me/custom-fields`) and position history
 (`getMyMembershipHistory`, backend `/api/v1/me/memberships`). The Admin console's
 People and Memberships methods also use the real backend (DEV-47). `getMe`,
@@ -122,7 +123,7 @@ Where the data comes from in `expa` mode (`api/index.ts`, ticket DEV-0043):
 | `Api` method | Source |
 |---|---|
 | `listMembers`, `addMember`, `getMembershipDetail`, `extendTerm`, `moveToTeam` | real backend (`api/http/httpApi.ts`) |
-| `getReferenceData` | LCs, terms and teams (only teams whose term hasn't ended) from the backend, with real database ids; positions and functions from the mock |
+| `getReferenceData` | LCs, terms, teams (only teams whose term hasn't ended), positions (in use, lowest rank first) and functions, all from the backend's `GET /api/v1/reference/membership-options`. No mock fallback: a failure throws |
 | `getMe`, `signIn`, `signOut` | EXPA sign-in and the backend's session cookie (`api/expaSession.ts`). The signed-in person's own positions come from `/me` with their settings from the database, not from the mock |
 | `getMyCustomFields`, `updateMyCustomFields`, `getMyMembershipHistory` | real backend (Profile, DEV-0045) |
 | Admin People and Memberships methods | real backend (DEV-47) |
@@ -130,12 +131,11 @@ Where the data comes from in `expa` mode (`api/index.ts`, ticket DEV-0043):
 
 In `mock` mode every method comes from the mock and the backend is never called.
 
-> **Known gap:** the position and function *lists* (Add member, the admin Positions &
-> functions screen) come from the mock, although the backend now has
-> `GET /api/v1/positions` and `/api/v1/functions` (DEV-0049). Their keys only partly
-> match the backend's: today only the `ogv` and `bd` functions exist on both sides
-> (`docs/data-model.md`, "Known differences"). Until those screens are wired to the
-> backend, Add member against the real backend only works for those functions.
+> **Known gap:** the admin Positions & functions screen still reads and writes the mock
+> (`listPositionsAdmin`, `createPosition`, …), although the backend has
+> `GET /api/v1/positions` and `/api/v1/functions` (DEV-0049). In `expa` and `dev` mode a
+> position or function added there doesn't appear in Add member, which reads the
+> backend's lists. Wiring it is step 8.2 of `docs/mvp-definition.md`.
 
 Failures from the real backend: the write methods (`addMember`, `extendTerm`,
 `moveToTeam`) never throw; they return `{ status: 'rejected', message }` with a

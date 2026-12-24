@@ -19,13 +19,16 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.permissions import (
     POSITION_RANKS,
+    PRESIDENT_FUNCTION_KEY,
     PRESIDENTIAL_POSITIONS,
+    TEAM_LEADER_POSITION,
     MembershipContext,
     can_add_member,
     can_correct_details,
     can_extend_term,
     can_move_to_team,
     can_view_membership,
+    function_for_position,
     get_acting_membership,
     home_chart_scope,
     position_level,
@@ -594,6 +597,11 @@ def add_member(
     if not pos.active:
         return {"status": "rejected", "message": "That position is inactive."}
 
+    # Presidents have no function; nobody else gets "president" (Tech Lead, 2026-12-24).
+    function_key, function_refusal = function_for_position(pos.key, function_key)
+    if function_refusal is not None:
+        return {"status": "rejected", "message": function_refusal}
+
     func = None
     if function_key:
         func = session.execute(
@@ -722,10 +730,57 @@ def add_member(
         diff={"after": {"lc_id": lc.id, "position_id": pos.id, "start_date": str(start_date)}},
     )
 
+    if team_id and pos.key == TEAM_LEADER_POSITION:
+        _lead_team_if_unled(session, team_id, new_membership, actor_memberships)
+
     # Timezone follows the person's most recent membership (spec §4.1).
     refresh_person_timezone(session, person_id=person.id, as_of=start_date)
 
     return {"status": "created"}
+
+
+def _lead_team_if_unled(
+    session: Session,
+    team_id: int,
+    membership: Membership,
+    actor_memberships: Sequence[MembershipContext],
+) -> None:
+    """Make a newly added TL the leader of their team, if it has no current leader
+    (Tech Lead, 2026-12-24).
+
+    `team.leader_membership_id` is what Add member's team picker shows and what Edit
+    details checks before moving a TL. A team keeps a leader who is still there:
+    replacing one is a deliberate act, not a side effect of adding someone. But a
+    leader whose membership ended before the new TL starts has left, and this is the
+    only way the slot is ever filled again.
+    """
+    team = session.get(Team, team_id)
+    if team is None:
+        return
+    old_leader_id = team.leader_membership_id
+    if old_leader_id is not None:
+        old_leader = session.get(Membership, old_leader_id)
+        has_left = (
+            old_leader is not None
+            and old_leader.end_date is not None  # open-ended: still there
+            and old_leader.end_date < membership.start_date
+        )
+        if not has_left:
+            return
+    team.leader_membership_id = membership.id
+    session.flush()
+    record_audit(
+        session,
+        action="team.set_leader",
+        resource_type="team",
+        resource_id=team.id,
+        summary="Team leader set when a Team Leader was added",
+        **_audit_actor(actor_memberships),
+        diff={
+            "before": {"leader_membership_id": old_leader_id},
+            "after": {"leader_membership_id": membership.id},
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -938,7 +993,12 @@ def _edit_options(
     positions.sort(key=lambda p: (effective_position_rank(p), p.label))
 
     scope = resolve_widest_scope(actor_memberships, "membership", "edit")
-    functions_stmt = select(Function).where(Function.active.is_(True)).order_by(Function.label)
+    # Never "president": presidents have no function (`function_for_position`).
+    functions_stmt = (
+        select(Function)
+        .where(Function.active.is_(True), Function.key != PRESIDENT_FUNCTION_KEY)
+        .order_by(Function.label)
+    )
     if scope == "function":
         own_function_ids = [
             a.function_id

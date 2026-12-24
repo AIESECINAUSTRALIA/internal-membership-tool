@@ -36,6 +36,8 @@ MC_POSITIONS: set[str] = {"mcd", "mcvp", "mcp"}
 ADMIN_POSITIONS: set[str] = {"admin"}
 PRESIDENTIAL_POSITIONS: set[str] = {"lcp", "mcp"}
 TEAM_HOLDING_POSITIONS: set[str] = {"member", "team_leader"}
+# The team-holding position that leads its team (`team.leader_membership_id`).
+TEAM_LEADER_POSITION = "team_leader"
 # Positions whose homepage chart covers their whole function in their LC.
 FUNCTION_SCOPE_POSITIONS: set[str] = {"lcvp", "lcp"}
 
@@ -293,6 +295,36 @@ def can_act_on_target(
 
 CANT_CHANGE_MEMBERSHIP = "You can't change this membership."
 POSITION_TOO_HIGH = "You can't assign or change a position at or above your own."
+
+# The seeded "President" function row. It stays a lookup row (Settings lists it, a
+# metric links to it), but no membership holds it: see `function_for_position`.
+PRESIDENT_FUNCTION_KEY = "president"
+PRESIDENT_HAS_NO_FUNCTION = "An LCP or MCP has no function. Leave the function empty."
+PRESIDENT_FUNCTION_ONLY = "The President function is only for the LCP and MCP."
+FUNCTION_NEEDED = "Choose a function for this position."
+
+
+def function_for_position(
+    position_key: str, function_key: str | None
+) -> tuple[str | None, str | None]:
+    """The function a membership in this position gets: `(key to store, refusal)`.
+
+    Presidents (LCP, MCP) have no function: `membership.function_id` is nullable for
+    exactly that reason (docs/data-model.md), and every seeded president has none
+    (Tech Lead, 2026-12-24). Older forms send the key "president" for them, so that
+    key is accepted and dropped. Any other function on a president is refused, and
+    nobody else may take "president".
+
+    A missing key on a non-president passes through unchanged: whether a function
+    is required there is the caller's rule, not this one.
+    """
+    if position_key in PRESIDENTIAL_POSITIONS:
+        if function_key in (None, "", PRESIDENT_FUNCTION_KEY):
+            return None, None
+        return None, PRESIDENT_HAS_NO_FUNCTION
+    if function_key == PRESIDENT_FUNCTION_KEY:
+        return None, PRESIDENT_FUNCTION_ONLY
+    return function_key, None
 
 
 def can_correct_details(

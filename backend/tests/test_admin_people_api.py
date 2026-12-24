@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentActor, get_current_actor, get_current_person, get_db
 from app.core.auth import AuthenticatedUser
+from app.core.permissions import FUNCTION_NEEDED
 from app.core.sessions import activate_session, create_pending_session, get_valid_session
 from app.main import app
 from app.models.kpi import KpiRecord, KpiSource
@@ -1249,3 +1250,61 @@ def test_create_and_patch_cannot_set_expa_id(admin: Fixture) -> None:
     assert patched.status_code == 422
     admin.session.refresh(admin.target)
     assert admin.target.expa_id == "test-expa-target"
+
+
+# ---------------------------------------------------------------------------
+# Presidents have no function (Tech Lead, 2026-12-24)
+# ---------------------------------------------------------------------------
+
+
+def _president_function(session: Session) -> Function:
+    """The seeded "President" lookup row (created on an empty CI database)."""
+    row = session.execute(select(Function).where(Function.key == "president")).scalar_one_or_none()
+    return row or make_function(session, key="president", label="President")
+
+
+def _lcp_membership(fx: Fixture) -> Membership:
+    """A no-team LCP in LC B with no function, like every seeded president."""
+    person = make_person(fx.session, full_name="Pia President", email="test-adm-pia@aiesec.net")
+    return make_membership(
+        fx.session,
+        person=person,
+        lc=fx.lc_b,
+        position=fx.positions["lcp"],
+        term=fx.term,
+        start=TODAY - timedelta(days=100),
+        end=TODAY + timedelta(days=100),
+    )
+
+
+def test_assign_lcp_stores_no_function(admin: Fixture) -> None:
+    _president_function(admin.session)
+
+    result = _assign(admin, admin.target.id, positionKey="lcp", functionKey="president")
+
+    assert result["status"] == "ok", result
+    added = admin.session.execute(
+        select(Membership).where(
+            Membership.person_id == admin.target.id, Membership.lc_id == admin.lc_b.id
+        )
+    ).scalar_one()
+    assert added.function_id is None
+
+
+def test_demoting_a_president_needs_a_function(admin: Fixture) -> None:
+    m = _lcp_membership(admin)
+
+    result = _correct(admin, m.id, positionKey="lcvp")
+
+    assert (result["status"], result["message"]) == ("rejected", FUNCTION_NEEDED)
+    assert m.position_id == admin.positions["lcp"].id
+
+
+def test_correcting_only_dates_of_a_president_still_works(admin: Fixture) -> None:
+    m = _lcp_membership(admin)
+    new_end = TODAY + timedelta(days=150)
+
+    result = _correct(admin, m.id, endDate=new_end.isoformat())
+
+    assert result["status"] == "ok", result
+    assert m.end_date == new_end

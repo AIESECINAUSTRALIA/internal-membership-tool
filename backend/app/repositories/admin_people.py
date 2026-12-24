@@ -29,10 +29,13 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
 from app.core.permissions import (
+    FUNCTION_NEEDED,
+    PRESIDENTIAL_POSITIONS,
     MembershipContext,
     can_admin_manage_membership,
     can_correct_details,
     can_view_membership,
+    function_for_position,
 )
 from app.core.sessions import revoke_sessions_for_person
 from app.models.membership import Membership, Team, TeamMember
@@ -615,6 +618,11 @@ def assign_membership(
     if pos is None or not pos.active:
         return _rejected("Choose a position that is in use.")
 
+    # Presidents have no function; nobody else gets "president" (Tech Lead, 2026-12-24).
+    function_key, function_refusal = function_for_position(pos.key, function_key)
+    if function_refusal is not None:
+        return _rejected(function_refusal)
+
     fn = None
     if function_key is not None:
         fn = _find_function(session, function_key)
@@ -892,6 +900,41 @@ def correct_member_details(
     )
 
 
+def _president_function_refusal(
+    session: Session,
+    m: Membership,
+    old_pos: Position,
+    new_pos: Position,
+    correction: MembershipCorrection,
+) -> str | None:
+    """Why this correction breaks "presidents have no function", or None.
+
+    Only looks when the position changes or a function is sent. Demoting a president
+    (who has no function) to a position that needs one must name the function, so the
+    result is never e.g. an LCVP with no function.
+    """
+    position_changed = new_pos.id != old_pos.id
+    if not (position_changed or correction.clear_function or correction.function_key is not None):
+        return None
+    if correction.clear_function:
+        sent_key = None
+    elif correction.function_key is not None:
+        sent_key = correction.function_key
+    elif new_pos.key in PRESIDENTIAL_POSITIONS:
+        sent_key = None  # Becoming a president: the old function simply goes.
+    else:
+        current = session.get(Function, m.function_id) if m.function_id is not None else None
+        sent_key = current.key if current is not None else None
+
+    stored_key, refusal = function_for_position(new_pos.key, sent_key)
+    if refusal is not None:
+        return refusal
+    if position_changed and old_pos.key in PRESIDENTIAL_POSITIONS and stored_key is None:
+        if new_pos.key not in PRESIDENTIAL_POSITIONS:
+            return FUNCTION_NEEDED
+    return None
+
+
 def _apply_correction(
     session: Session,
     actor_memberships: Sequence[MembershipContext],
@@ -930,8 +973,18 @@ def _apply_correction(
             return _rejected("Choose a position that is in use.")
         new_pos = found
 
+    # Presidents have no function (`function_for_position`). Checked only when the
+    # position or function changes, so a date fix never trips over an old row.
+    president_refusal = _president_function_refusal(session, m, old_pos, new_pos, correction)
+    if president_refusal is not None:
+        return _rejected(president_refusal)
+
     new_function_id = m.function_id
-    if correction.clear_function:
+    if new_pos.key in PRESIDENTIAL_POSITIONS and new_pos.id != old_pos.id:
+        new_function_id = None
+    elif correction.clear_function:
+        new_function_id = None
+    elif new_pos.key in PRESIDENTIAL_POSITIONS and correction.function_key is not None:
         new_function_id = None
     elif correction.function_key is not None:
         fn = _find_function(session, correction.function_key)

@@ -293,7 +293,8 @@ describe('Add member: what each position may offer (§3.4, §3.6)', () => {
       'lcp', // president exception
     ])
     const lcp = ref.positions.find((p) => p.key === 'lcp')!
-    expect(keys(addableFunctions(actor, me.permissions, ref.functions, lcp))).toEqual(['president'])
+    // Presidents have no function (Tech Lead, 2026-12-24): Add member shows no Function field.
+    expect(addableFunctions(actor, me.permissions, ref.functions, lcp)).toEqual([])
   })
 
   it('an MC Vice President adds LC-level positions in any LC, and only the MC Director in the MC', async () => {

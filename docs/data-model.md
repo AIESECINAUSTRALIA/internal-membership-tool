@@ -291,7 +291,12 @@ gets a vaguer one ("…coming up elsewhere. Contact your MC."), because an LC-sc
 mustn't learn about another LC's records.
 
 - `function_id` is nullable because some positions (e.g. LCP) aren't tied to
-  one function.
+  one function. **Presidents (LCP, MCP) have no function** (Tech Lead,
+  2026-12-24): `function_for_position` in `app/core/permissions.py` stores null for
+  them on Add member, Assign and Correct, accepts the old key `president` and drops
+  it, and refuses `president` for anyone else. The `president` row in `function`
+  stays as a lookup row (Settings lists it; `hr_size` links to it, which SONA task
+  6.3 should settle).
 - `is_primary` flags which concurrent membership is a person's "main" one,
   for anywhere the UI needs to pick just one (e.g. a default landing
   dashboard). Not used for access control — per spec §3.2, access is the
@@ -301,7 +306,9 @@ mustn't learn about another LC's records.
 
 A team within one function within one LC, for one term. `leader_membership_id`
 points at the `membership` row of whoever leads it (nullable — a team can
-exist before a leader is assigned).
+exist before a leader is assigned). Adding a Team Leader to a team with no leader
+makes them its leader (`add_member`, audited as `team.set_leader`; Tech Lead,
+2026-12-24). A team that already names a leader keeps them.
 
 ### `team_member`
 

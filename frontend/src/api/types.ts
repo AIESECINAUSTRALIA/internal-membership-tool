@@ -34,9 +34,8 @@ export interface Position {
   /** President exception (§3.4): may add another holder of the same position. */
   canAddSameRank: boolean
   /**
-   * Frontend assumption, not yet in the spec or schema: presidential positions (LCP,
-   * MCP) use the `presidentOnly` function, and no other position may (spec §2 says the
-   * President function is "for LCP and MCP"). Confirm before the real backend swap.
+   * LCP and MCP. Presidents have no function (Tech Lead, 2026-12-24): their
+   * membership's function is null, and forms show no Function field for them.
    */
   presidential: boolean
   /** Frontend assumption: which default chart the homepage shows (spec §12 #12). */
@@ -49,7 +48,8 @@ export interface FunctionDef {
   key: string
   label: string
   active: boolean
-  /** True only for the President function (see `Position.presidential`). */
+  /** True only for the "President" lookup row. No membership holds it: presidents
+   * have no function (see `Position.presidential`), so forms never offer it. */
   presidentOnly: boolean
 }
 
@@ -212,7 +212,8 @@ export interface AddMemberInput {
   membershipId?: string
   lcId: string
   positionKey: string
-  functionKey: string
+  /** null for an LCP or MCP: presidents have no function. */
+  functionKey: string | null
   /** Required when the chosen position holds a team (`Position.holdsTeam`) and the
    * actor isn't already fixed to one team-scope team. */
   teamId?: string

@@ -811,15 +811,29 @@ TL and an MCVP to test anything.
 
 ### Step 2: membership (1.5 h)
 
-- [ ] **2.1 Reference data from the backend** (1 h)
+- [x] **2.1 Reference data from the backend** (1 h; done 2026-12-24)
   - Positions, functions, LCs and teams come from the backend in `httpApi.ts`. Remove the
     mock fallback for every method the Membership page uses (the "KNOWN GAP" comment).
     Add a small `GET /api/v1/reference` if `membership-options` doesn't cover it.
   - Done when: no Membership page call reaches the mock in dev mode.
-- [ ] **2.2 Click-through** (0.5 h)
+  - Done: `membership-options` also sends positions (in use, by rank) and functions, in
+    the frontend's shape; `getReferenceData` has no mock fallback.
+  - **Presidents have no function** (Tech Lead, 2026-12-24), as in the data model and the
+    seeded data: `function_for_position` (`app/core/permissions.py`) stores null for an
+    LCP or MCP on Add member, Assign and Correct, and refuses `president` for anyone
+    else. Add member and the Admin dialogs show no Function field for them, and Edit
+    details never offers President.
+- [x] **2.2 Click-through** (0.5 h; done 2026-12-24 over the API, browser pass by the Tech Lead)
   - As MU LCP, an MU TL and an MCVP: list, search, add (new email), add (existing email,
     which transfers), extend term, move to team. Fix what breaks. Each fix is its own small
     commit.
+  - Found and fixed: nothing set `team.leader_membership_id`. Now adding a Team Leader to
+    a team with no leader makes them its leader (audited `team.set_leader`; Tech Lead,
+    2026-12-24). A demo seeded before this has no leaders until it is reseeded.
+  - Found, **flagged for v1**: the backend's "today" is UTC. Between midnight and about
+    11am Australian time, a member added "from today" isn't current yet (missing from the
+    Members list; a transfer is refused as "coming up elsewhere"). Spec §4.1 ties
+    timezone to the LC's state, so this needs its own small plan.
 - [x] **2.3 LCVP reach across the LC, and Edit details** (no hours: added after the demo
   was skipped; done 2026-12-22)
   - Tech Lead, 2026-12-22: an LCVP adds, extends, moves and tracks members and TLs in

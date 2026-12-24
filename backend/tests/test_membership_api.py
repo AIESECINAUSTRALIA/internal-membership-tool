@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentActor, get_current_actor, get_db
+from app.core.permissions import PRESIDENT_FUNCTION_ONLY
 from app.main import app
 from app.models.membership import Membership, Team, TeamMember
 from app.models.org import LC, Function, LCType, Position, Term
@@ -297,9 +298,12 @@ def test_move_to_team_allowed_for_lcvp(
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
 
-    # Verify audit log
+    # Verify audit log (this membership's move only: a local database may hold others)
     audit_entry = db_session.execute(
-        select(AuditLog).where(AuditLog.action == "team_member.move")
+        select(AuditLog).where(
+            AuditLog.action == "team_member.move",
+            AuditLog.summary.like(f"Moved membership {seed.m_member_usyd.id} to %"),
+        )
     ).scalar_one_or_none()
     assert audit_entry is not None
     assert audit_entry.diff is not None
@@ -910,3 +914,158 @@ def test_add_and_move_accept_string_ids_like_the_frontend_sends(
         json={"teamId": str(seed.team_b.id)},
     )
     assert moved.json()["status"] == "ok"
+
+
+# ---------------------------------------------------------------------------
+# Presidents have no function (Tech Lead, 2026-12-24)
+# ---------------------------------------------------------------------------
+
+
+def _act_as_lcp(db_session: Session, seed: Seed) -> None:
+    """Sign in as a USYD LCP. Like every seeded president, they have no function."""
+    _get_or_create(db_session, Function, key="president", label="President", active=True)
+    person = _person(db_session, "LCP Person", "test-lcp@aiesec.net")
+    lcp = Membership(
+        person_id=person.id,
+        lc_id=seed.lc_usyd.id,
+        position_id=seed.pos_lcp.id,
+        function_id=None,
+        term_id=seed.term.id,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 12, 31),
+    )
+    db_session.add(lcp)
+    db_session.flush()
+    actor = CurrentActor(person=person, active_memberships=[lcp], acting_membership=lcp)
+    app.dependency_overrides[get_current_actor] = lambda: actor
+
+
+def test_add_lcp_with_president_key_stores_no_function(
+    client_with_actor: Fixture, db_session: Session
+) -> None:
+    client, _, seed = client_with_actor
+    _act_as_lcp(db_session, seed)
+
+    resp = client.post(
+        "/api/v1/members", json=_add_payload(seed, positionKey="lcp", functionKey="president")
+    )
+
+    assert resp.json()["status"] == "created", resp.text
+    added = db_session.execute(
+        select(Membership)
+        .join(Person, Person.id == Membership.person_id)
+        .where(Person.aiesec_email == "test-new-person@aiesec.net")
+    ).scalar_one()
+    assert added.function_id is None
+
+
+def test_add_lcvp_with_president_key_is_refused(
+    client_with_actor: Fixture, db_session: Session
+) -> None:
+    client, _, seed = client_with_actor
+    _act_as_lcp(db_session, seed)
+
+    resp = client.post(
+        "/api/v1/members", json=_add_payload(seed, positionKey="lcvp", functionKey="president")
+    )
+
+    assert resp.json() == {"status": "rejected", "message": PRESIDENT_FUNCTION_ONLY}
+
+
+# ---------------------------------------------------------------------------
+# A TL added to a team with no leader becomes its leader (Tech Lead, 2026-12-24)
+# ---------------------------------------------------------------------------
+
+
+def _tl_payload(seed: Seed, team: Team) -> dict[str, Any]:
+    return _add_payload(seed, positionKey="team_leader", teamId=team.id)
+
+
+def _new_membership(db_session: Session) -> Membership:
+    return db_session.execute(
+        select(Membership)
+        .join(Person, Person.id == Membership.person_id)
+        .where(Person.aiesec_email == "test-new-person@aiesec.net")
+    ).scalar_one()
+
+
+def test_adding_a_tl_to_a_team_with_no_leader_makes_them_its_leader(
+    client_with_actor: Fixture, db_session: Session
+) -> None:
+    client, _, seed = client_with_actor
+    assert seed.team_b.leader_membership_id is None
+
+    assert (
+        client.post("/api/v1/members", json=_tl_payload(seed, seed.team_b)).json()["status"]
+        == "created"
+    )
+
+    db_session.refresh(seed.team_b)
+    added = _new_membership(db_session)
+    assert seed.team_b.leader_membership_id == added.id
+    audit = db_session.execute(
+        select(AuditLog).where(
+            AuditLog.action == "team.set_leader", AuditLog.resource_id == seed.team_b.id
+        )
+    ).scalar_one()
+    assert audit.diff == {
+        "before": {"leader_membership_id": None},
+        "after": {"leader_membership_id": added.id},
+    }
+
+
+def test_adding_a_tl_keeps_a_team_s_existing_leader(
+    client_with_actor: Fixture, db_session: Session
+) -> None:
+    client, _, seed = client_with_actor
+    seed.team_a.leader_membership_id = seed.m_tl.id
+    db_session.flush()
+
+    assert (
+        client.post("/api/v1/members", json=_tl_payload(seed, seed.team_a)).json()["status"]
+        == "created"
+    )
+
+    db_session.refresh(seed.team_a)
+    assert seed.team_a.leader_membership_id == seed.m_tl.id
+
+
+def test_adding_a_member_never_makes_them_a_leader(
+    client_with_actor: Fixture, db_session: Session
+) -> None:
+    client, _, seed = client_with_actor
+
+    resp = client.post("/api/v1/members", json=_add_payload(seed, teamId=seed.team_b.id))
+
+    assert resp.json()["status"] == "created"
+    db_session.refresh(seed.team_b)
+    assert seed.team_b.leader_membership_id is None
+
+
+def test_adding_a_tl_replaces_a_leader_who_has_left(
+    client_with_actor: Fixture, db_session: Session
+) -> None:
+    """A team whose leader's membership ended before the new TL starts gets the new TL.
+    Otherwise nothing could ever replace a leader who left (no endpoint sets it)."""
+    client, _, seed = client_with_actor
+    seed.team_a.leader_membership_id = seed.m_tl.id
+    seed.m_tl.end_date = date(2026, 6, 30)  # left before the new TL starts on 1 July
+    db_session.flush()
+
+    assert (
+        client.post("/api/v1/members", json=_tl_payload(seed, seed.team_a)).json()["status"]
+        == "created"
+    )
+
+    db_session.refresh(seed.team_a)
+    added = _new_membership(db_session)
+    assert seed.team_a.leader_membership_id == added.id
+    audit = db_session.execute(
+        select(AuditLog).where(
+            AuditLog.action == "team.set_leader", AuditLog.resource_id == seed.team_a.id
+        )
+    ).scalar_one()
+    assert audit.diff == {
+        "before": {"leader_membership_id": seed.m_tl.id},
+        "after": {"leader_membership_id": added.id},
+    }

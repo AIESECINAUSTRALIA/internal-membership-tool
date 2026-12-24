@@ -164,6 +164,10 @@ const OUTRANKED_MESSAGE = 'You can only change positions ranked below your own.'
 /** "Edit details" refusals, worded as the backend's (`app/core/permissions.py` and
  * `app/repositories/admin_people.py`). */
 const POSITION_TOO_HIGH = "You can't assign or change a position at or above your own."
+/** Presidents have no function (the backend's `function_for_position`, Tech Lead 2026-12-24). */
+const PRESIDENT_FUNCTION_KEY = 'president'
+const PRESIDENT_HAS_NO_FUNCTION = 'An LCP or MCP has no function. Leave the function empty.'
+const PRESIDENT_FUNCTION_ONLY = 'The President function is only for the LCP and MCP.'
 const MEMBERS_PAGE_TEAM_HISTORY_MESSAGE =
   "This membership has been in a team of its current function, so its function can't be changed. " +
   'To have them work in both functions, add them to the other function with Add member.'
@@ -606,8 +610,16 @@ export function createMockApi(options: MockApiOptions = {}): Api {
       if (!addablePositions(actor, me.permissions, offeredPositions, lc).some((p) => p.key === pos.key)) {
         return reject("You can't add that position.")
       }
-      const fn = addableFunctions(actor, me.permissions, functionDefs(), pos).find((f) => f.key === input.functionKey)
-      if (!fn) return reject("You can't add that function.")
+      // Presidents have no function; nobody else gets "president" (same rule as the backend).
+      let fnKey: string | null = null
+      if (pos.presidential) {
+        if (input.functionKey && input.functionKey !== PRESIDENT_FUNCTION_KEY) return reject(PRESIDENT_HAS_NO_FUNCTION)
+      } else {
+        if (input.functionKey === PRESIDENT_FUNCTION_KEY) return reject(PRESIDENT_FUNCTION_ONLY)
+        const fn = addableFunctions(actor, me.permissions, functionDefs(), pos).find((f) => f.key === input.functionKey)
+        if (!fn) return reject("You can't add that function.")
+        fnKey = fn.key
+      }
 
       // Team pinning (§3.4): a Team-Leader-scope adder is fixed to their own team;
       // anyone broader picks one, re-validated here against the same options they saw.
@@ -616,7 +628,7 @@ export function createMockApi(options: MockApiOptions = {}): Api {
       if (fixed) {
         teamId = fixed.team.id
       } else if (pos.holdsTeam) {
-        const chosenTeam = addableTeams(actor, me.permissions, TEAMS, lc, fn.key).find((t) => t.id === input.teamId)
+        const chosenTeam = addableTeams(actor, me.permissions, TEAMS, lc, fnKey ?? '').find((t) => t.id === input.teamId)
         if (!chosenTeam) return reject('Choose a team.')
         teamId = chosenTeam.id
       }
@@ -641,11 +653,11 @@ export function createMockApi(options: MockApiOptions = {}): Api {
           (m) => lcOf(m.lcId).type === 'mc' && lc.type === 'lc' && m.startDate <= end && m.endDate >= start,
         )
         if (blockedByMc) return reject("This person can't be added. Contact your MC.")
-        const upcomingProblem = membershipConflict(existing.id, lc, fn.key, start, end, undefined, false)
+        const upcomingProblem = membershipConflict(existing.id, lc, fnKey, start, end, undefined, false)
         if (upcomingProblem) return reject(upcomingProblem)
         if (
           theirs.some(
-            (m) => m.lcId === lc.id && m.functionKey === fn.key && m.startDate <= end && m.endDate >= start,
+            (m) => m.lcId === lc.id && m.functionKey === fnKey && m.startDate <= end && m.endDate >= start,
           )
         ) {
           return reject('This person already holds that function in this LC for overlapping dates.')
@@ -672,7 +684,7 @@ export function createMockApi(options: MockApiOptions = {}): Api {
         personId,
         lcId: lc.id,
         positionKey: pos.key,
-        functionKey: fn.key,
+        functionKey: fnKey,
         termId: input.termId ?? '',
         startDate: start,
         endDate: end,

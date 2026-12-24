@@ -241,6 +241,13 @@ describe('addMember', () => {
     expect(body.membershipId).toBe(5)
   })
 
+  it('sends functionKey null for a president (presidents have no function)', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ status: 'created' }))
+    await makeApi().addMember({ ...base, positionKey: 'lcp', functionKey: null, teamId: undefined })
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string)
+    expect(body.functionKey).toBeNull()
+  })
+
   it('POSTs to /api/v1/members', async () => {
     fetchSpy.mockReturnValueOnce(okResponse({ status: 'created' }))
     await makeApi().addMember(base)
@@ -436,16 +443,35 @@ describe('getReferenceData', () => {
   const TERM_7 = { id: '7', name: '26.2', startDate: '2026-08-01', endDate: '2026-12-31' }
   const TEAM_12 = { id: '12', name: 'oGV Team A', lcId: '3', functionKey: 'ogv', leader: null }
 
-  it('takes lcs/terms/teams from the backend and positions/functions from the fallback', async () => {
-    fetchSpy.mockReturnValueOnce(okResponse({ lcs: [LC_3], terms: [TERM_7], teams: [TEAM_12] }))
-    const ref = await makeApi().getReferenceData()
+  const LCP = {
+    key: 'lcp', label: 'LC President (LCP)', level: 'lc', rank: 4, canAddSameRank: true,
+    presidential: true, homeChartScope: 'function', holdsTeam: false,
+  }
+  const OGV = { key: 'ogv', label: 'oGV', active: true, presidentOnly: false }
+  const BODY = { lcs: [LC_3], terms: [TERM_7], teams: [TEAM_12], positions: [LCP], functions: [OGV] }
+
+  /** An Api whose fallback's getReferenceData is a spy, to prove it is never asked. */
+  function apiWithSpyFallback() {
+    const fallback = createMockApi({ latencyMs: 0 })
+    const fallbackRef = vi.spyOn(fallback, 'getReferenceData')
+    return { api: createHttpApi({ baseUrl: BASE, fallback }), fallbackRef }
+  }
+
+  it('takes all reference data from the backend', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse(BODY))
+    const { api, fallbackRef } = apiWithSpyFallback()
+    const ref = await api.getReferenceData()
     expect(fetchSpy.mock.calls[0][0]).toBe(`${BASE}/api/v1/reference/membership-options`)
     expect((fetchSpy.mock.calls[0][1] as RequestInit).credentials).toBe('same-origin')
-    expect(ref.lcs).toEqual([LC_3])
-    expect(ref.terms).toEqual([TERM_7])
-    expect(ref.teams).toEqual([TEAM_12])
-    expect(ref.positions.length).toBeGreaterThan(0)
-    expect(ref.functions.length).toBeGreaterThan(0)
+    expect(ref).toEqual(BODY)
+    expect(fallbackRef).not.toHaveBeenCalled()
+  })
+
+  it('throws when the backend fails, never reads the mock', async () => {
+    fetchSpy.mockReturnValueOnce(errorResponse(500, 'boom'))
+    const { api, fallbackRef } = apiWithSpyFallback()
+    await expect(api.getReferenceData()).rejects.toThrow()
+    expect(fallbackRef).not.toHaveBeenCalled()
   })
 })
 

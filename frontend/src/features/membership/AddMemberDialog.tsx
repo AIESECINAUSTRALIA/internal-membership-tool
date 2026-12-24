@@ -87,6 +87,8 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
   const fn =
     functionOptions.find((f) => f.key === functionChoice) ??
     (functionOptions.length === 1 ? functionOptions[0] : undefined)
+  // Presidents have no function, so there is no Function field to fill in for them.
+  const needsFunction = position?.presidential !== true
   const team = fixedTeam(effectiveActor, permissions)
   // A Team-Leader-scope adder is already fixed to their own team (above); anyone
   // broader gets a genuine choice, once a team-holding position and function are set.
@@ -103,7 +105,7 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
       : ''
   const nameError = needsName && (!firstName.trim() || !lastName.trim()) ? 'Enter their first and last name.' : ''
   const valid =
-    !emailError && !startError && !endError && !nameError && lc && position && fn && (!showTeamPicker || teamChosen)
+    !emailError && !startError && !endError && !nameError && lc && position && (fn || !needsFunction) && (!showTeamPicker || teamChosen)
 
   const submit = async (confirmed: boolean) => {
     setSubmitted(true)
@@ -118,7 +120,7 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
         membershipId: chosenMembership?.id,
         lcId: lc.id,
         positionKey: position.key,
-        functionKey: fn.key,
+        functionKey: fn?.key ?? null,
         teamId: team?.team.id ?? teamChosen?.id,
         startDate: start!.format(ISO),
         endDate: end!.format(ISO),
@@ -207,11 +209,13 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
                   <MenuItem key={p.key} value={p.key}>{p.label}</MenuItem>
                 ))}
               </TextField>
-              <TextField select label="Function" required value={fn?.key ?? ''} onChange={(e) => { setFunctionChoice(e.target.value); setTeamChoice('') }} error={submitted && !fn} helperText={submitted && !fn ? 'Choose a function.' : ' '} disabled={!position} fullWidth>
-                {functionOptions.map((f) => (
-                  <MenuItem key={f.key} value={f.key}>{f.label}</MenuItem>
-                ))}
-              </TextField>
+              {needsFunction && (
+                <TextField select label="Function" required value={fn?.key ?? ''} onChange={(e) => { setFunctionChoice(e.target.value); setTeamChoice('') }} error={submitted && !fn} helperText={submitted && !fn ? 'Choose a function.' : ' '} disabled={!position} fullWidth>
+                  {functionOptions.map((f) => (
+                    <MenuItem key={f.key} value={f.key}>{f.label}</MenuItem>
+                  ))}
+                </TextField>
+              )}
             </Stack>
             {showTeamPicker && (
               <TextField

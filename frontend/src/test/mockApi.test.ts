@@ -211,6 +211,27 @@ describe('adding a member on the server (§2A.5, §3.4, §3.6, §5.1)', () => {
   })
 })
 
+describe('presidents have no function (Tech Lead, 2026-12-24)', () => {
+  it('an MC Vice President adds an LC President with no function', async () => {
+    const api = await apiAs('mcvp')
+    const request = add({
+      email: 'new-lcp@aiesec.example', firstName: 'Nina', lastName: 'Newlcp',
+      positionKey: 'lcp', functionKey: null, teamId: undefined,
+    })
+    expect(await api.addMember(request)).toEqual({ status: 'created' })
+    const row = (await api.listMembers({ ...ALL, search: 'Nina Newlcp' })).rows[0]
+    expect(row.roles[0].position.key).toBe('lcp')
+    expect(row.roles[0].function).toBeNull()
+  })
+
+  it('refuses the President function for anyone but an LCP or MCP', async () => {
+    const result = await (await apiAs('lcp')).addMember(
+      add({ positionKey: 'lcvp', functionKey: 'president', teamId: undefined, firstName: 'A', lastName: 'B' }),
+    )
+    expect(result).toEqual({ status: 'rejected', message: 'The President function is only for the LCP and MCP.' })
+  })
+})
+
 describe('extend term and move to team on the server', () => {
   it('nobody can extend their own term (§2A.5)', async () => {
     const api = await apiAs('lcvp')

@@ -384,6 +384,28 @@ describe('the People and Memberships screens', () => {
     expect(await within(table).findByText(dayjs().format('DD/MM/YYYY'))).toBeInTheDocument()
   })
 
+  it('assigns an LC President with no Function field, sending no function', async () => {
+    const api = await renderAt('/admin/people')
+    const assign = vi.spyOn(api, 'assignMembership')
+    await chooseAction(await peopleTable(), SAM, 'Manage memberships')
+    fireEvent.click(await screen.findByRole('button', { name: 'Assign membership' }))
+
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: /^LC/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'USYD' }))
+    fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: /^Position/ }))
+    fireEvent.click(await screen.findByRole('option', { name: /LC President/ }))
+
+    expect(within(dialog).queryByRole('combobox', { name: /^Function/ })).toBeNull()
+
+    const endInput = within(dialog).getByRole('group', { name: 'End date' }).parentElement!.querySelector('input')!
+    fireEvent.change(endInput, { target: { value: dayjs().add(30, 'day').format('DD/MM/YYYY') } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Assign' }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalled())
+    expect(assign.mock.calls[0][1]).toMatchObject({ positionKey: 'lcp', functionKey: null })
+  })
+
   it('asks you to choose a person first', async () => {
     await renderAt('/admin/memberships')
     expect(await screen.findByText('Choose a person to see their memberships.')).toBeInTheDocument()

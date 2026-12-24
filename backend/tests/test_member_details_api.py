@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentActor, get_current_actor, get_db
+from app.core.permissions import PRESIDENT_FUNCTION_ONLY
 from app.main import app
 from app.models.membership import Membership, Team, TeamMember
 from app.models.org import LC, Function, LCType, Position, Term
@@ -152,7 +153,7 @@ def world(db_session: Session) -> Generator[tuple[TestClient, World], None, None
         m_bnm_in_team=m_bnm_in_team,
         m_ogv_in_tl_team=m_ogv_in_tl_team,
         m_other_lc=m_other_lc,
-        actors={"lcvp": actor(m_lcvp_ogv), "tl": actor(m_tl_ogv)},
+        actors={"lcvp": actor(m_lcvp_ogv), "tl": actor(m_tl_ogv), "lcp": actor(m_lcp)},
     )
 
     app.dependency_overrides[get_db] = lambda: db_session
@@ -350,3 +351,35 @@ def test_edit_details_refuses_to_demote_a_team_leader_who_leads_a_team(
     assert body["status"] == "rejected"
     assert "leads" in body["message"]
     assert _snapshot(db_session, w.m_tl_ogv) == before
+
+
+# ---------------------------------------------------------------------------
+# Presidents have no function (Tech Lead, 2026-12-24)
+# ---------------------------------------------------------------------------
+
+
+def test_edit_options_never_offer_the_president_function(
+    world: tuple[TestClient, World],
+) -> None:
+    client, w = world
+    app.dependency_overrides[get_current_actor] = lambda: w.actors["lcp"]
+
+    detail = client.get(f"/api/v1/members/{w.m_bnm_no_team.id}").json()
+
+    offered = [f["key"] for f in detail["editOptions"]["functions"]]
+    assert "bnm" in offered
+    assert "president" not in offered
+
+
+def test_correcting_to_the_president_function_is_refused(
+    world: tuple[TestClient, World], db_session: Session
+) -> None:
+    client, w = world
+    app.dependency_overrides[get_current_actor] = lambda: w.actors["lcp"]
+    m = w.m_bnm_no_team
+    before = _snapshot(db_session, m)
+
+    resp = client.post(f"/api/v1/members/{m.id}/correct", json={"functionKey": "president"})
+
+    assert resp.json() == {"status": "rejected", "message": PRESIDENT_FUNCTION_ONLY}
+    assert _snapshot(db_session, m) == before
