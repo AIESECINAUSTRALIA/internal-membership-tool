@@ -205,6 +205,12 @@ These are in the mock and the frontend, but **not in the spec or schema yet**:
   (`editOptions`), not from reference data. The server applies the Admin console's
   Correct rules; a function change is refused once the membership has been in a team,
   and the message points to Add member for a second function.
+- **Add member** (Tech Lead, 2026-12-24) always asks for first and last name. There is no
+  live "does this email exist" check, because it would let anyone who can add members
+  probe emails. For an existing account the backend keeps the saved name. The Term list
+  also offers "YY (full year)" (`lib/terms.ts`): YY.1's start to YY.2's end, filed under
+  YY.1. It's preselected for LC positions that hold no team (LCVP, LCP), unless a term
+  was chosen by hand.
 - **Rank source**: the UI takes the actor's rank from their highest active position. The spec
   takes it from the membership that supplies the grant (§3.4). The server is authoritative.
 - **Future-dated memberships** don't appear on the Membership page (it lists current

@@ -7,6 +7,7 @@ what was decided, why, and what's still open.
 |---|---|
 | [`gcp-deployment.md`](gcp-deployment.md) | Hosting on Google Cloud (Cloud Run, Cloud SQL, Firebase Hosting), EXPA sign-in, environments, CI/CD, access, costs, privacy and operations |
 | [`positions-functions-screens.md`](positions-functions-screens.md) | Why positions and functions are managed on two separate screens with separate permissions |
+| [`expa-member-sync.md`](expa-member-sync.md) | **Draft.** What EXPA can supply about LC structure (who holds which position and function), and a proposal to sync it next to manual Add member |
 
 Other decisions live next to the thing they describe: the schema in `docs/data-model.md`,
 sign-in in `docs/auth.md`, the demo scope in `docs/mvp-definition.md`, the product in

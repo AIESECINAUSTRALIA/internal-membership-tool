@@ -18,7 +18,7 @@ Places marked **DECIDE** still need an answer before that part is built.
 |---|---|---|
 | D1 | KPI list per function, and its period | **Tech Lead fills in the metrics template** (`.claude/template_metrics.md`, kept locally; task 1.6 turns it into `backend/app/seeds/seed_metrics.py`, the shared source). **Done 2026-12-09:** the template was filled in and its questions answered; the catalog is seeded (task 1.6). |
 | D2 | What "existing data" is | **An existing sheet**, exported to the CSV format in part 2. |
-| D3 | Real or demo member data | **Demo data first.** Real data only if time is left, and only on the demo host, never in the repo or on a laptop's dev DB. The DEV-86 gate assumed Cloud SQL, so restate it for the chosen host before loading real people. EXPA exchange numbers are aggregates and are real from day one. |
+| D3 | Real or demo member data | **Demo data first.** Real data only if time is left, and only on the demo host, never in the repo or on a laptop's dev DB. The DEV-86 gate assumed Cloud SQL, so restate it for the chosen host before loading real people. EXPA exchange numbers are aggregates and are real from day one. **v1 (Tech Lead, 2026-12-24):** real memberships come from EXPA, checked live when someone is added (`docs/design/expa-member-sync.md`), under the same prod-only rules. |
 | D4 | EXPA environment | **Production.** Client id and secret (sign-in) and a dev token (reading data) both go in `.env`. See part 3, "Credentials". |
 | D5 | Which LC(s) | **Two views: an MC view and an LC view. The LC is Melbourne University (MU).** MU gets full demo data. The other Australian LCs get light data so the MC view has something to compare. |
 
@@ -251,7 +251,7 @@ anything is designed around it.
 |---|---|---|
 | Analytics API (`analyze.json`, deck 03) | One call per date range and office: for each product (GV 7, GTa 8, GTe 9) and stage (applied, matched, accepted, approved, realised, finished, completed) the number of applications and of unique people, plus opens. The response has the requested office's totals **and one block per sub-office**, so a single call on MC Australia gives every LC. | **Yes**: the exchange funnel on Home and Data |
 | GraphQL `committee(id)` | Office names, tags and sub-offices | **Yes**: LC ↔ office id mapping |
-| GraphQL `memberPositions` | Member positions per office: function, role, term, dates | **Later**: a possible real source for memberships (D3), instead of the sheet. Personal data, so it follows the D3 rules |
+| GraphQL `memberPositions` | Member positions per office: function, role, term, dates | **Later**: a possible real source for memberships (D3), instead of the sheet. Personal data, so it follows the D3 rules. Findings and a proposal: `docs/design/expa-member-sync.md` |
 | GraphQL `allOpportunityApplication` | Per-application records | **No**: per-person data, and Phase 2 (exchange pipeline) |
 
 **Confirmed live, 2026-12-07** (`make expa-explore` with an MC-level dev token, EXPA production):
@@ -348,9 +348,8 @@ search, add (including transfer by existing email), extend term, move to team.
 **Already built:** backend endpoints for all of these (`members.py`, DEV-43/47). Admin
 console People and Memberships screens.
 
-**Known gaps:** `httpApi.ts` still takes positions, functions and some reference data
-from the mock (the "KNOWN GAP" comment near line 227), so mock and backend keys don't
-fully match. Teams may not be fully wired.
+**Known gaps:** none left from step 2 (done 2026-12-24). All reference data comes from
+the backend; see step 2 in the build plan below.
 
 **To build:**
 - Serve positions/functions/teams from the backend and drop the mock fallback for
@@ -526,6 +525,7 @@ sheet does today:
 | MC SONA Output | SONA compiled view | Demo (read-only). **Question writing: v1** |
 | GV sign-ups ("SU Data", BnM # GV SU) | EXPA. Sign-ups aren't in `performance_v3`, so another query is needed | **v1**, after exploring |
 | TM data | Not defined in the sheet either | Later |
+| Who is in each LC, in which position and function (kept by hand in LC sheets) | **EXPA member sync** (`docs/design/expa-member-sync.md`): Add member picks the person from the LC's EXPA list and checks their position live; sign-in refreshes it; the tool only adds extra functions. Before it: people are matched by EXPA id only and `aiesec_email` becomes optional (its own ticket). LCs must have their people on EXPA | **v1** |
 
 ---
 
@@ -834,6 +834,15 @@ TL and an MCVP to test anything.
     11am Australian time, a member added "from today" isn't current yet (missing from the
     Members list; a transfer is refused as "coming up elsewhere"). Spec §4.1 ties
     timezone to the LC's state, so this needs its own small plan.
+  - Browser pass (Tech Lead, 2026-12-24), changed in Add member:
+    - **Names up front.** First and last name are part of the form from the start, not
+      asked after pressing Add. There's no live email check, because it would let adders
+      probe emails.
+    - **Full-year terms.** The Term list offers "YY (full year)" (YY.1's start to YY.2's
+      end, filed under YY.1), preselected for LCVP and LCP (`frontend/src/lib/terms.ts`).
+    - The "Fixed to your LC." hint is gone.
+  - Raised in the browser pass, **for v1**: take LC structure from EXPA instead of adding
+    everyone by hand. Decided in `docs/design/expa-member-sync.md` (section 10).
 - [x] **2.3 LCVP reach across the LC, and Edit details** (no hours: added after the demo
   was skipped; done 2026-12-22)
   - Tech Lead, 2026-12-22: an LCVP adds, extends, moves and tracks members and TLs in
