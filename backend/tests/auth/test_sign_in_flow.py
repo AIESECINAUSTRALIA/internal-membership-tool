@@ -264,3 +264,15 @@ def test_inactive_person_session_gets_401(client: TestClient, db_session: Sessio
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Account is unavailable"
+
+
+def test_me_memberships_include_is_primary(client: TestClient, db_session: Session, lc: LC) -> None:
+    """Tracking opens on the primary membership first (spec §2A.6)."""
+    person, _ = _person_in(
+        db_session, email="test_flow_primary@aiesec.net", lc=lc, position_key="lcvp", rank=3
+    )
+
+    sign_in_as(client, db_session, person)
+    membership = client.get("/api/v1/me").json()["memberships"][0]
+
+    assert membership["is_primary"] is False

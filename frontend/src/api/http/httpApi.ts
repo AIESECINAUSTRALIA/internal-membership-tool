@@ -30,6 +30,10 @@
  *                                          → listPeopleAdmin, createPerson, updatePerson, …
  *   GET/POST /api/v1/people/:id/memberships → listPersonMemberships, assignMembership
  *   PATCH /api/v1/memberships/:id, POST …/end → correctMembership, endMembership
+ *   GET/PUT /api/v1/tracking/:membershipId  → getTrackingGrid, saveTracking
+ *   GET /api/v1/tracking/mine → listMyTrackingMemberships
+ *   GET /api/v1/tracking/teams, GET/PUT …/teams/:id → listTrackableTeams, getTeamWeek, saveTeamWeek
+ *   GET /api/v1/goals/targets, GET/PUT /api/v1/goals → getGoalTargets, getGoals, saveGoals
  */
 
 import type {
@@ -53,6 +57,18 @@ import type {
   AssignMembershipInput,
   CorrectDetailsInput,
   CorrectMembershipInput,
+  GoalChange,
+  WeekGoalChange,
+  GoalSheet,
+  GoalTarget,
+  GoalTargets,
+  MyTrackingMembership,
+  TeamSaveResult,
+  TeamWeek,
+  TeamWeekChange,
+  TrackableTeam,
+  TrackingCellChange,
+  TrackingGrid,
 } from '../types'
 
 // ---------------------------------------------------------------------------
@@ -117,6 +133,7 @@ function detailFrom(text: string): string | null {
 interface Transport {
   post<T>(path: string, body: unknown): Promise<T>
   patch<T>(path: string, body: unknown): Promise<T>
+  put<T>(path: string, body: unknown): Promise<T>
   get<T>(path: string): Promise<T>
 }
 
@@ -124,7 +141,7 @@ function createTransport(options: HttpApiOptions): Transport {
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '')
 
   async function request<T>(
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT',
     path: string,
     body?: unknown,
   ): Promise<T> {
@@ -151,6 +168,7 @@ function createTransport(options: HttpApiOptions): Transport {
   return {
     post: (path, body) => request('POST', path, body),
     patch: (path, body) => request('PATCH', path, body),
+    put: (path, body) => request('PUT', path, body),
     get: (path) => request('GET', path),
   }
 }
@@ -206,6 +224,24 @@ function toActionResult(result: { status?: string; message?: string }): ActionRe
   }
   // A failed `action()` is already `rejected`, handled above. Anything else saved.
   return { status: 'ok' }
+}
+
+/** A goal target as query parameters: the level, its LC and the one id it needs. */
+function goalTargetParams(target: GoalTarget): Record<string, string> {
+  const params: Record<string, string> = { level: target.level, lcId: target.lcId }
+  if (target.level === 'function') params.functionId = target.functionId
+  if (target.level === 'team') params.teamId = target.teamId
+  if (target.level === 'member') params.membershipId = target.membershipId
+  return params
+}
+
+/** A goal target as the backend's JSON body (numeric ids), or null if an id is stale. */
+function goalTargetBody(target: GoalTarget): Record<string, string | number> | null {
+  const numeric = Object.entries(goalTargetParams(target)).map(([key, value]) =>
+    key === 'level' ? ([key, value] as const) : ([key, toDbId(value)] as const),
+  )
+  if (numeric.some(([, value]) => value === null)) return null
+  return Object.fromEntries(numeric) as Record<string, string | number>
 }
 
 // ---------------------------------------------------------------------------
@@ -388,6 +424,102 @@ export function createHttpApi(options: HttpApiOptions): Api {
     // -------------------------------------------------------------------
     // Profile — REAL backend (Spec §2A.9)
     // -------------------------------------------------------------------
+
+    // -------------------------------------------------------------------
+    // Tracking and goals — REAL backend (§2A.6, MVP step 3)
+    // The backend sends numeric ids; the frontend keeps ids as strings.
+    // -------------------------------------------------------------------
+
+    async getTrackingGrid(membershipId: string, end?: IsoDate, weeks?: number): Promise<TrackingGrid> {
+      const params = new URLSearchParams()
+      if (end) params.set('end', end)
+      if (weeks) params.set('weeks', String(weeks))
+      const query = params.toString() ? `?${params}` : ''
+      const grid = await http.get<Omit<TrackingGrid, 'membershipId'> & { membershipId: number }>(
+        `/api/v1/tracking/${encodeURIComponent(membershipId)}${query}`,
+      )
+      return { ...grid, membershipId: String(grid.membershipId) }
+    },
+
+    async saveTracking(membershipId: string, changes: TrackingCellChange[]): Promise<ActionResult> {
+      const result = await action(() =>
+        http.put<{ status: string; message?: string }>(`/api/v1/tracking/${encodeURIComponent(membershipId)}`, {
+          changes,
+        }),
+      )
+      return toActionResult(result)
+    },
+
+    async listMyTrackingMemberships(): Promise<MyTrackingMembership[]> {
+      const rows = await http.get<(Omit<MyTrackingMembership, 'id'> & { membershipId: number })[]>(
+        '/api/v1/tracking/mine',
+      )
+      return rows.map(({ membershipId, ...rest }) => ({ ...rest, id: String(membershipId) }))
+    },
+
+    async listTrackableTeams(lcId?: string): Promise<TrackableTeam[]> {
+      const query = lcId ? `?lcId=${encodeURIComponent(lcId)}` : ''
+      const teams = await http.get<(Omit<TrackableTeam, 'teamId'> & { teamId: number })[]>(
+        `/api/v1/tracking/teams${query}`,
+      )
+      return teams.map((team) => ({ ...team, teamId: String(team.teamId) }))
+    },
+
+    async getTeamWeek(teamId: string, week: IsoDate): Promise<TeamWeek> {
+      type Row = Omit<TeamWeek['rows'][number], 'membershipId'> & { membershipId: number }
+      const body = await http.get<Omit<TeamWeek, 'teamId' | 'rows'> & { teamId: number; rows: Row[] }>(
+        `/api/v1/tracking/teams/${encodeURIComponent(teamId)}?week=${encodeURIComponent(week)}`,
+      )
+      return {
+        ...body,
+        teamId: String(body.teamId),
+        rows: body.rows.map((row) => ({ ...row, membershipId: String(row.membershipId) })),
+      }
+    },
+
+    async saveTeamWeek(teamId: string, week: IsoDate, rows: TeamWeekChange[]): Promise<TeamSaveResult> {
+      const ids = rows.map((row) => toDbId(row.membershipId))
+      if (ids.some((id) => id === null)) return { ...STALE_FORM, membershipId: null }
+      const result = await action(() =>
+        http.put<{ status: string; message?: string; membershipId?: number | null }>(
+          `/api/v1/tracking/teams/${encodeURIComponent(teamId)}`,
+          { week, rows: rows.map((row, i) => ({ membershipId: ids[i], values: row.values })) },
+        ),
+      )
+      if (result.status === 'rejected') {
+        const refused = 'membershipId' in result && result.membershipId != null ? String(result.membershipId) : null
+        return { status: 'rejected', message: result.message ?? 'Unknown error', membershipId: refused }
+      }
+      return { status: 'ok' }
+    },
+
+    async getGoalTargets(lcId?: string): Promise<GoalTargets> {
+      const query = lcId ? `?lcId=${encodeURIComponent(lcId)}` : ''
+      const body = await http.get<{
+        functions: { lcId: number; functionId: number; label: string }[]
+        teams: { lcId: number; teamId: number; label: string }[]
+      }>(`/api/v1/goals/targets${query}`)
+      return {
+        functions: body.functions.map((f) => ({ lcId: String(f.lcId), functionId: String(f.functionId), label: f.label })),
+        teams: body.teams.map((t) => ({ lcId: String(t.lcId), teamId: String(t.teamId), label: t.label })),
+      }
+    },
+
+    async getGoals(target: GoalTarget, start?: IsoDate, end?: IsoDate): Promise<GoalSheet> {
+      const params = new URLSearchParams(goalTargetParams(target))
+      if (start) params.set('start', start)
+      if (end) params.set('end', end)
+      return http.get<GoalSheet>(`/api/v1/goals?${params}`)
+    },
+
+    async saveGoals(target: GoalTarget, changes: GoalChange[], weekChanges: WeekGoalChange[] = []): Promise<ActionResult> {
+      const body = goalTargetBody(target)
+      if (body === null) return STALE_FORM
+      const result = await action(() =>
+        http.put<{ status: string; message?: string }>('/api/v1/goals', { target: body, changes, weekChanges }),
+      )
+      return toActionResult(result)
+    },
 
     async getMyCustomFields(): Promise<CustomField[]> {
       return http.get<CustomField[]>('/api/v1/me/custom-fields')

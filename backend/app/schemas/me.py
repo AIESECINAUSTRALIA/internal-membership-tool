@@ -49,6 +49,8 @@ class MembershipOut(BaseModel):
     team: TeamOut | None
     start_date: date
     end_date: date | None
+    # The person's main membership (spec §2A.6: Tracking opens on it first).
+    is_primary: bool
 
 
 class PermissionOut(BaseModel):

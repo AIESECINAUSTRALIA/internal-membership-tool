@@ -301,12 +301,18 @@ export function canTrackOthers(permissions: readonly Permission[]): boolean {
 }
 
 /** The two-check rule (§3.4) applied to tracking one specific person's numbers. */
-function canTrackPerson(
+export function canTrackTarget(
   actor: Actor,
   permissions: readonly Permission[],
   target: TargetRole,
 ): boolean {
-  return canActOnTarget(actor, permissions, 'kpi_record', target)
+  // Only memberships ranked above the target may lend their reach. A TL of oGV team A
+  // who is a plain Member of BnM team A must not reach fellow BnM Members through the
+  // TL's `team` scope. `permissions` are merged across memberships, so this is the
+  // closest the frontend can get; the server checks each grant against the membership
+  // holding it (`grant_holders` in backend/app/core/permissions.py).
+  const above = { ...actor, memberships: actor.memberships.filter((m) => target.position.rank < m.position.rank) }
+  return above.memberships.length > 0 && canActOnTarget(above, permissions, 'kpi_record', target)
 }
 
 /** Which of a member-row's position/function pairs the actor may track (§2A.6, §3.4). */
@@ -316,7 +322,7 @@ export function trackableRoleIds(
   row: MemberSummaryRow,
 ): string[] {
   return row.roles
-    .filter((role) => canTrackPerson(actor, permissions, targetRoleOf(row, role)))
+    .filter((role) => canTrackTarget(actor, permissions, targetRoleOf(row, role)))
     .map((role) => role.membershipId)
 }
 

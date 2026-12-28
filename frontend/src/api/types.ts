@@ -141,6 +141,9 @@ export interface MembershipView {
   team: { id: string; name: string } | null
   startDate: IsoDate
   endDate: IsoDate | null
+  /** The person's main membership: Tracking opens on it first (§2A.6). Optional, so
+   * mock data that doesn't set it reads as "not primary". */
+  isPrimary?: boolean
 }
 
 export interface Me {
@@ -497,6 +500,179 @@ export interface DevPersona {
 }
 
 // ---------------------------------------------------------------------------
+// Tracking and goals (§2A.6, MVP step 3; docs/design/tracking-and-goals.md)
+// ---------------------------------------------------------------------------
+
+/** One metric a person tracks, with its own limits so a cell can be checked as it's
+ * typed (counts: min 0; NPS: -100 to 100). The server checks again on save. */
+export interface TrackingMetric {
+  key: string
+  label: string
+  unit: string | null
+  description: string | null
+  aggregation: 'sum' | 'average' | 'latest'
+  min: number | null
+  max: number | null
+  /** The heading it's grouped under, e.g. "Events"; null = none (shown under "Other"). */
+  category?: string | null
+}
+
+/** A Monday-to-Sunday week. */
+export interface TrackingWeek {
+  /** The Monday. */
+  start: IsoDate
+  /** The Sunday. */
+  end: IsoDate
+  /** e.g. "14–20 Dec 2026". */
+  label: string
+  /** May the signed-in person enter numbers for this week? */
+  editable: boolean
+  /** Why not, as the server decided it. Null or missing when editable. */
+  lockReason?: TrackingLockReason | null
+}
+
+export type TrackingLockReason = 'not_started' | 'outside_membership' | 'closed' | 'no_permission'
+
+export type TrackingSource = 'self' | 'leader' | 'import' | 'system'
+
+export interface TrackingCell {
+  metric: string
+  week: IsoDate
+  value: number
+  source: TrackingSource
+  /** Came from an import or SONA: shown, never changed in Tracking. */
+  locked: boolean
+}
+
+/** One membership's scorecard: metrics × weeks. A cell missing from `cells` is blank,
+ * meaning "not reported" (never 0). */
+export interface TrackingGrid {
+  membershipId: string
+  access: 'self' | 'leader'
+  metrics: TrackingMetric[]
+  weeks: TrackingWeek[]
+  cells: TrackingCell[]
+  /** The member's own goal for each week, where one is set. */
+  weeklyGoals: { metric: string; week: IsoDate; value: number }[]
+}
+
+/** One changed cell. `value: null` clears it. */
+export interface TrackingCellChange {
+  week: IsoDate
+  metric: string
+  value: number | null
+}
+
+/** One of your own memberships offered in My tracking: active, or ended recently enough
+ * that its last weeks can still be changed (a renewal leaves the old one open until the
+ * end of the following month; Tech Lead, 2026-12-29). */
+export interface MyTrackingMembership {
+  id: string
+  positionLabel: string
+  functionLabel: string | null
+  lcName: string
+  startDate: IsoDate
+  endDate: IsoDate | null
+  isPrimary: boolean
+  ended: boolean
+}
+
+export interface TrackableTeam {
+  teamId: string
+  name: string
+  functionLabel: string
+  lcShortCode: string | null
+}
+
+export interface TeamWeekRow {
+  membershipId: string
+  name: string
+  positionLabel: string
+  access: 'self' | 'leader'
+  editable: boolean
+  /** metric key -> value; a missing key is blank. */
+  cells: Record<string, number>
+  lockedMetrics: string[]
+}
+
+/** A team's numbers for one week: people × metrics. */
+export interface TeamWeek {
+  teamId: string
+  teamName: string
+  week: TrackingWeek
+  metrics: TrackingMetric[]
+  rows: TeamWeekRow[]
+}
+
+/** One changed row of the team table. `null` clears a cell. */
+export interface TeamWeekChange {
+  membershipId: string
+  values: Record<string, number | null>
+}
+
+/** A refused team save names the row (by membership id) so the table can point at it. */
+export type TeamSaveResult =
+  | { status: 'ok' }
+  | { status: 'rejected'; message: string; membershipId: string | null }
+
+/** Whose goal: a function of an LC, a team, or one membership. */
+export type GoalTarget =
+  | { level: 'function'; lcId: string; functionId: string }
+  | { level: 'team'; lcId: string; teamId: string }
+  | { level: 'member'; lcId: string; membershipId: string }
+
+/** What the signed-in person may set goals for. People are picked with the Track
+ * someone search instead. */
+export interface GoalTargets {
+  functions: { lcId: string; functionId: string; label: string }[]
+  teams: { lcId: string; teamId: string; label: string }[]
+}
+
+export interface GoalMetric {
+  key: string
+  label: string
+  unit: string | null
+  aggregation: 'sum' | 'average' | 'latest'
+  min: number | null
+  max: number | null
+  /** The heading it's grouped under, e.g. "Events"; null = none (shown under "Other"). */
+  category?: string | null
+  /** False for a function that doesn't own this number: only the owner's goal counts. */
+  owned: boolean
+  ownerLabel: string | null
+}
+
+/** One target's goals by month, at exactly its level. */
+export interface GoalSheet {
+  level: GoalTarget['level']
+  metrics: GoalMetric[]
+  /** The 1st of each month shown. */
+  months: IsoDate[]
+  goals: { metric: string; month: IsoDate; value: number }[]
+  /** Goals set for one specific week (its Monday), for weeks whose Monday is in
+   * `months`. Each replaces the month's spread-out figure for that week only. */
+  weekGoals: { metric: string; week: IsoDate; value: number }[]
+  canEdit: boolean
+}
+
+/** One changed goal. `value` null or 0 removes it; `per: 'week'` is converted to a
+ * monthly goal (count metrics only). */
+export interface GoalChange {
+  metric: string
+  month: IsoDate
+  value: number | null
+  per: 'month' | 'week'
+}
+
+/** One changed week goal. `week` is the Monday. `value` null removes it (the week goes
+ * back to the month's goal); 0 is kept and means "no goal this week". */
+export interface WeekGoalChange {
+  metric: string
+  week: IsoDate
+  value: number | null
+}
+
+// ---------------------------------------------------------------------------
 // The one interface every page uses
 // ---------------------------------------------------------------------------
 
@@ -543,6 +719,27 @@ export interface Api {
   // Homepage
   /** `kpiKey` picks a KPI; omit it for the function default. Never changes whose data. */
   getHomeChart(kpiKey?: string): Promise<HomeChart>
+
+  // Tracking (§2A.6). Reads throw when the membership or team can't be seen; writes
+  // never throw, a failure comes back as a rejection.
+  /** `weeks` weeks (default 6) ending with the week holding `end` (default today). */
+  getTrackingGrid(membershipId: string, end?: IsoDate, weeks?: number): Promise<TrackingGrid>
+  /** Save only the changed cells, all or nothing. */
+  saveTracking(membershipId: string, changes: TrackingCellChange[]): Promise<ActionResult>
+  /** Teams whose numbers you may enter. MC users pass an LC. */
+  listTrackableTeams(lcId?: string): Promise<TrackableTeam[]>
+  /** Your own memberships for My tracking, including ones that just ended. */
+  listMyTrackingMemberships(): Promise<MyTrackingMembership[]>
+  /** A team's numbers for the week holding `week`. */
+  getTeamWeek(teamId: string, week: IsoDate): Promise<TeamWeek>
+  /** Save the changed rows of a team's week, all or nothing. */
+  saveTeamWeek(teamId: string, week: IsoDate, rows: TeamWeekChange[]): Promise<TeamSaveResult>
+
+  // Goals (MVP section 11)
+  getGoalTargets(lcId?: string): Promise<GoalTargets>
+  /** Default range: the current term. */
+  getGoals(target: GoalTarget, start?: IsoDate, end?: IsoDate): Promise<GoalSheet>
+  saveGoals(target: GoalTarget, changes: GoalChange[], weekChanges?: WeekGoalChange[]): Promise<ActionResult>
 
   // Admin console: LCs (§2A.2, §1.5). Each change needs `manage` on `lc`.
   /** Every LC including inactive ones; `getReferenceData()` lists active LCs only. */

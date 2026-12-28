@@ -478,6 +478,7 @@ The rules live in `app/repositories/attribute.py` (`create_attribute`,
 | `validation` | Checked on save: only the rules that fit the data type (`required` always, `min`/`max` on number and date, `regex` on text), `min <= max`, a regex that compiles. | A bad rule should fail when an admin saves it, not later when someone records a value. Changed rules apply to new writes only. |
 | `label`, `unit`, `function_id` | Freely editable. | Display and scoping only. |
 | `description` | Set by the metric seed; not editable in the Admin console yet (post-demo). | "What counts", shown to whoever records the metric (migration `0004`). |
+| `category` | Set by the metric seed (`CATEGORIES` in `app/seeds/seed_metrics.py`); not editable in the Admin console yet (post-demo). Null = no heading. | The heading the Tracking grid groups the metric under, e.g. "Events" or "Outreach" (migration `0007`, which also filled it in on databases seeded earlier, never overwriting a value already set). |
 
 **Retiring (`active = false`)** is the only "delete" — there is no delete endpoint.
 A retired attribute keeps every value already recorded against it, and those values
@@ -551,6 +552,24 @@ event-based record in the same window. **Never store a pre-summed total**: every
 LC/function/team/date-range rollup is computed at query time
 (`app/repositories/kpi.py::rollup_by_function`, `monthly_totals`), never a maintained
 aggregate. How records combine depends on the KPI's `aggregation` (below).
+
+**Tracking's weekly rows are unique** (migration `0006`, MVP step 3). Numbers entered
+on the Tracking page (`source` `self` or `leader`) cover one Monday-to-Sunday week, and
+the partial unique index `uq_kpi_record_tracked_week` on `(membership_id,
+attribute_id, period_start, period_end) WHERE source IN ('SELF', 'LEADER') AND
+period_end = period_start + 6` allows one such row per membership, metric and week.
+(The enum is stored by name, hence the capitals.) Imports, SONA's monthly numbers
+(`system`) and event-based rows of other lengths are outside the index, so they keep
+their own grain. The write path for Tracking is
+`app/repositories/tracking.py::save_cells`, which inserts through `record_kpi`:
+
+- **A blank cell has no row.** "Not reported" and 0 are different: clearing a cell
+  deletes its row, and a 0 is stored like any other value.
+- **Saving again updates the row** (value, `source`, `recorded_by`, `recorded_at`).
+  Two saves at once can't both insert: the endpoint locks the membership rows first
+  (`lock_memberships`, ascending id), and the index is the backstop.
+- A cell holding an `import` or `system` row is read-only in Tracking.
+- The time limits and permissions are in `docs/design/tracking-and-goals.md`.
 
 - `attribute_id` must reference an `attribute` row with `applies_to = 'kpi'`. A plain
   FK can't express that condition (it can only say "some row in `attribute` exists"),
@@ -691,18 +710,52 @@ Goals, the "G" in goal vs actual (migration `0003`, MVP task 1.4, MVP doc sectio
   and the **level rule** (a goal set at the view's level, else the sum one level down,
   else none) is applied there too. Both belong to the goal-vs-actual query (task
   5.1). `goals_for` only returns the monthly rows, at every level.
-- `app/repositories/reporting.py::set_goal` is the write path. It upserts, stores the
-  1st of the month, and makes the checks an FK can't: the metric is a KPI, at most one
-  level is given, the function (or the team's or member's function) can use the metric,
-  a team or member belongs to `lc_id`, and **a member goal's month overlaps the
-  membership** (a NULL `end_date` means still running). It doesn't require the metric to be active, because EXPA and SONA
-  numbers are inactive in Tracking but still have goals. No audit entry or permission
-  check: the goals API (task 3.4) adds those. The goal import (1.8) and the demo seed
+- `app/repositories/reporting.py::set_goal` is the write path. It stores the 1st of
+  the month and makes the checks an FK can't: the metric is a KPI, at most one level
+  is given, the function (or the team's or member's function) can use the metric, a
+  team or member belongs to `lc_id`, **a member goal's month overlaps the membership**
+  (a NULL `end_date` means still running), and the value is in range: the metric's
+  own `validation` min/max (counts from 0, NPS from −100 to 100) and at most
+  ±9,999,999,999.99, what `Numeric(12, 2)` holds. It doesn't require the metric to be
+  active, because EXPA and SONA numbers are inactive in Tracking but still have goals.
+  It is **one atomic statement** (`INSERT … ON CONFLICT DO UPDATE` on
+  `uq_kpi_goal_level_metric_month`), so two saves at the same moment can't both
+  insert. No audit entry or permission check: the goal import (1.8) and the demo seed
   (1.7) call it directly.
+- **Goals set in the app** go through `save_goals` (MVP task 3.4), which adds who may
+  set what (`can_set_goal`, `docs/design/tracking-and-goals.md`), the owner rule for
+  function goals, weekly input (× days in the month ÷ 7, `sum` metrics only), and one
+  `kpi_goal.save` audit entry with metric keys and months only. **A goal of 0 is
+  removed** (`clear_goal`), as the import treats 0 as "no goal", so the level rule
+  falls through to the level below.
+- **Indexes on the foreign keys** `function_id`, `team_id`, `membership_id` and
+  `attribute_id` (migration `0006`). `lc_id` leads the unique constraint.
 - No cascades.
-- **Deferred to the goals API (task 3.4):** an atomic upsert (`ON CONFLICT DO UPDATE`), so
-  two saves at the same moment don't fail; a range check on `value` (`Numeric(12, 2)`
-  overflows above 10¹⁰); indexes on the foreign keys.
+
+### `kpi_week_goal`: a goal for one specific week
+
+A week's goal is normally its month's goal spread over the month (× 7 ÷ days in the
+month, counts only). `kpi_week_goal` (migration `0008`, Tech Lead 2026-12-29) holds a goal
+set for **one specific week**, which replaces that figure for that week only: a busy
+campaign week can ask for more, an exam week for none. Monthly goals, and so every report
+and rollup, are unchanged; they read `kpi_goal`.
+
+| Column | Meaning |
+|---|---|
+| `lc_id`, `function_id`, `team_id`, `membership_id` | The level, as in `kpi_goal`, except exactly one of function, team or member is set (CHECK `ck_kpi_week_goal_one_level`): week goals are set in the app, never imported |
+| `attribute_id` | The metric |
+| `week_start` | The week's Monday (CHECK `ck_kpi_week_goal_monday`). A week belongs to the month its Monday is in |
+| `value` | The goal. **0 is stored** and means "no goal this week"; clearing the box deletes the row, so the week goes back to the month's figure |
+
+- One goal per level, metric and week (`uq_kpi_week_goal_level_metric_week`, NULLS NOT
+  DISTINCT), written by `set_week_goal` with one atomic upsert.
+- `set_week_goal` runs the same checks as `set_goal` (KPI, the level's function uses the
+  metric, same LC, the value's range), plus: a Monday, and a member's week overlaps the
+  membership. `save_goals` adds the permission check and the owner rule, as for months;
+  the audit entry names `key@week YYYY-MM-DD`.
+- Read by the goal sheet (`weekGoals`) and by the tracking grid, which uses a member's
+  own week goal where there is one (`app/repositories/tracking.py::_weekly_goals`).
+- Indexes on the four foreign keys; no cascades.
 
 **Goals for EXPA and SONA numbers.** MC's goal sheet has goals for EOIs, oGV opens
 through completes, process times, revenue and contracts. The metric catalog (task

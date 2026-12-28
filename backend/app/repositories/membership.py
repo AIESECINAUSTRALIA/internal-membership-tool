@@ -360,8 +360,14 @@ def end_team_rows(session: Session, *, membership_id: int, end_date: date) -> No
     session.flush()
 
 
-def build_membership_context(session: Session, membership: Membership) -> MembershipContext:
-    """Build a MembershipContext helper for permission evaluations."""
+def build_membership_context(
+    session: Session, membership: Membership, as_of: date | None = None
+) -> MembershipContext:
+    """Build a MembershipContext helper for permission evaluations.
+
+    The team is the one the member is in on `as_of` (default today). Tracking passes
+    the week being entered, so a leader can fix a week from before a team move.
+    """
     pos = session.get(Position, membership.position_id)
     pos_key = pos.key if pos else "member"
     rank = effective_position_rank(pos)
@@ -373,12 +379,12 @@ def build_membership_context(session: Session, membership: Membership) -> Member
     func = session.get(Function, membership.function_id) if membership.function_id else None
     func_key = func.key if func else None
 
-    # Current team lookup
-    today = date.today()
+    # Team lookup, as of the given day
+    day = as_of or date.today()
     stmt = select(TeamMember).where(
         TeamMember.membership_id == membership.id,
-        TeamMember.start_date <= today,
-        or_(TeamMember.end_date.is_(None), TeamMember.end_date >= today),
+        TeamMember.start_date <= day,
+        or_(TeamMember.end_date.is_(None), TeamMember.end_date >= day),
     )
     team_member = session.execute(stmt).scalars().first()
     team_id = team_member.team_id if team_member else None

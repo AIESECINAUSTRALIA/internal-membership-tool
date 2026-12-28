@@ -304,3 +304,29 @@ def test_member_goal_open_ended_membership(db_session: Session, world: _World) -
     world.member.end_date = None
     db_session.flush()
     assert _member_goal(db_session, world, date(2027, 6, 1)).month == date(2027, 6, 1)
+
+
+def test_set_goal_twice_keeps_one_row_atomic_upsert(db_session: Session, world: _World) -> None:
+    common = {"lc_id": world.lc.id, "attribute": world.kpi, "month": NOV}
+    first = set_goal(db_session, **common, value=10, team_id=world.team.id)
+    second = set_goal(db_session, **common, value=12, team_id=world.team.id)
+    assert first.id == second.id
+    assert second.value == 12
+    assert _goal_count(db_session) == 1
+
+
+@pytest.mark.parametrize("value", [-1, 10_000_000_000])
+def test_set_goal_refuses_out_of_range(db_session: Session, world: _World, value: float) -> None:
+    # The test KPI is a count (min 0); the column holds at most 9,999,999,999.99.
+    with pytest.raises(AttributeValidationError):
+        set_goal(db_session, lc_id=world.lc.id, attribute=world.kpi, month=NOV, value=value)
+
+
+def test_set_goal_allows_negative_nps_goal(db_session: Session, world: _World) -> None:
+    nps = make_kpi_attribute(db_session, key="test_goal_nps", label="Test Goal NPS", minimum=-100)
+    nps.validation = {"min": -100, "max": 100}
+    db_session.flush()
+    goal = set_goal(db_session, lc_id=world.lc.id, attribute=nps, month=NOV, value=-20)
+    assert goal.value == -20
+    with pytest.raises(AttributeValidationError):
+        set_goal(db_session, lc_id=world.lc.id, attribute=nps, month=NOV, value=101)

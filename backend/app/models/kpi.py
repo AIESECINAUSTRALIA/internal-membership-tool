@@ -32,10 +32,15 @@ from sqlalchemy import (
     Numeric,
     Text,
     false,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+
+# Which rows the Tracking index covers: a person's or leader's numbers for one
+# Monday-to-Sunday week. The enum is stored by name, hence the capitals.
+TRACKED_WEEK_ROWS = "source IN ('SELF', 'LEADER') AND period_end = period_start + 6"
 
 
 class KpiSource(enum.StrEnum):
@@ -59,6 +64,19 @@ class KpiRecord(Base):
             "attribute_id",
             "membership_id",
             "period_start",
+        ),
+        # One row per membership, metric and week for numbers entered in Tracking
+        # (MVP step 3, docs/design/tracking-and-goals.md). Only 7-day `self` and
+        # `leader` rows: imports, SONA (`system`) and event-based rows keep their
+        # own grain (see the module docstring).
+        Index(
+            "uq_kpi_record_tracked_week",
+            "membership_id",
+            "attribute_id",
+            "period_start",
+            "period_end",
+            unique=True,
+            postgresql_where=text(TRACKED_WEEK_ROWS),
         ),
     )
 

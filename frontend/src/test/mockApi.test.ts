@@ -338,3 +338,67 @@ describe('LC management (§1.5)', () => {
     expect(await api.mergeLc('lc-mu', 'lc-unsw')).toMatchObject({ status: 'rejected' })
   })
 })
+
+describe('tracking (MVP step 3, same rules as the backend)', () => {
+  it('saves, clears with null, and closes own weeks after the following month', async () => {
+    // TODAY's week and one well past its edit window.
+    const api = await apiAs('member')
+    const me = await api.getMe()
+    const membershipId = me!.memberships[0].id
+    const grid = await api.getTrackingGrid(membershipId, TODAY, 6)
+    expect(grid.access).toBe('self')
+    const metric = grid.metrics[0].key
+    const week = grid.weeks[grid.weeks.length - 1].start
+
+    expect(await api.saveTracking(membershipId, [{ week, metric, value: 0 }])).toEqual({ status: 'ok' })
+    let cells = (await api.getTrackingGrid(membershipId, TODAY, 6)).cells
+    expect(cells).toEqual([{ metric, week, value: 0, source: 'self', locked: false }])
+
+    await api.saveTracking(membershipId, [{ week, metric, value: null }])
+    cells = (await api.getTrackingGrid(membershipId, TODAY, 6)).cells
+    expect(cells).toEqual([])
+
+    const old = grid.weeks[0].start
+    const late = createMockApi({ persona: 'member', latencyMs: 0, today: () => '2099-01-01' })
+    await late.signIn()
+    const result = await late.saveTracking(membershipId, [{ week: old, metric, value: 1 }])
+    expect(result.status).toBe('rejected')
+  })
+
+  it("uses a week's own goal over the month's spread-out goal, for that week only", async () => {
+    const api = await apiAs('lcvp')
+    // Someone the LCVP may track and set goals for.
+    let found: { lcId: string; membershipId: string } | null = null
+    for (const row of (await api.listMembers(ALL)).rows) {
+      for (const role of row.roles) {
+        const grid = await api.getTrackingGrid(role.membershipId, TODAY, 1).catch(() => null)
+        if (grid?.access === 'leader' && grid.metrics.length > 0) found = { lcId: row.lc.id, membershipId: role.membershipId }
+      }
+    }
+    expect(found).not.toBeNull()
+    const target = { level: 'member' as const, ...found! }
+    const { metrics } = await api.getTrackingGrid(target.membershipId, TODAY, 1)
+    const metric = metrics[0].key
+
+    // 30 in September (30 days) is 7 a week; the week of 21 Sep asks for 2 instead.
+    const result = await api.saveGoals(target, [{ metric, month: '2026-09-01', value: 30, per: 'month' }], [
+      { metric, week: '2026-09-21', value: 2 },
+    ])
+    expect(result).toEqual({ status: 'ok' })
+    const { weeklyGoals } = await api.getTrackingGrid(target.membershipId, TODAY, 2)
+    expect(weeklyGoals).toEqual([
+      { metric, week: '2026-09-14', value: 7 },
+      { metric, week: '2026-09-21', value: 2 },
+    ])
+  })
+
+  it('refuses a negative count', async () => {
+    const api = await apiAs('member')
+    const membershipId = (await api.getMe())!.memberships[0].id
+    const grid = await api.getTrackingGrid(membershipId, TODAY, 1)
+    const result = await api.saveTracking(membershipId, [
+      { week: grid.weeks[0].start, metric: grid.metrics[0].key, value: -3 },
+    ])
+    expect(result.status).toBe('rejected')
+  })
+})

@@ -107,6 +107,9 @@ class Attribute(Base):
         )
     )
     unit: Mapped[str | None] = mapped_column(String, nullable=True)
+    # KPIs only: the heading the Tracking grid groups the metric under, e.g.
+    # "Events" or "Outreach". Null = no heading (shown last, under "Other").
+    category: Mapped[str | None] = mapped_column(String, nullable=True)
     # "What counts": one or two sentences shown to whoever records the metric, so
     # everyone counts the same thing (e.g. what an exchange chat is). Optional.
     description: Mapped[str | None] = mapped_column(Text, nullable=True)

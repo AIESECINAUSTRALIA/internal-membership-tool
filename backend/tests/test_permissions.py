@@ -16,6 +16,8 @@ from app.core.permissions import (
     can_manage_lc,
     can_manage_person,
     can_move_to_team,
+    can_set_goal,
+    can_track,
     can_view_membership,
     function_for_position,
     position_level,
@@ -520,3 +522,160 @@ def test_only_presidents_take_the_president_key() -> None:
 def test_other_positions_keep_their_function() -> None:
     assert function_for_position("member", "ogv") == ("ogv", None)
     assert function_for_position("member", None) == (None, None)
+
+
+# ---------------------------------------------------------------------------
+# Tracking (§2A.6, §3.4) and goal setting (MVP section 11, plan D9/D10)
+# ---------------------------------------------------------------------------
+
+
+BNM = 6  # a second function in LC 100 (member_context etc. use function 5)
+
+
+def _ctx(**overrides: object) -> MembershipContext:
+    """A member of LC 100, function 5, team 20, unless overridden."""
+    values: dict[str, object] = {
+        "membership_id": 70,
+        "person_id": 700,
+        "lc_id": 100,
+        "position_key": "member",
+        "position_rank": 1,
+        "function_id": 5,
+        "team_id": 20,
+    }
+    values.update(overrides)
+    return MembershipContext(**values)  # type: ignore[arg-type]
+
+
+def test_member_can_track_own_membership_as_self(member_context: MembershipContext) -> None:
+    for action in ("view", "create", "edit"):
+        assert can_track([member_context], member_context, action, actor_person_id=10) == "self"
+
+
+def test_self_still_allowed_on_own_ended_membership(member_context: MembershipContext) -> None:
+    # The ended membership isn't among the actor's active ones; the person matches.
+    ended = _ctx(membership_id=71, person_id=10)
+    assert can_track([member_context], ended, "edit", actor_person_id=10) == "self"
+
+
+def test_self_needs_some_active_membership() -> None:
+    ended = _ctx(membership_id=71, person_id=10)
+    assert can_track([], ended, "edit", actor_person_id=10) is None
+
+
+def test_member_cannot_track_a_peer(member_context: MembershipContext) -> None:
+    assert can_track([member_context], _ctx(), "view", actor_person_id=10) is None
+
+
+def test_tl_tracks_member_of_own_team_as_leader(
+    tl_context: MembershipContext, member_context: MembershipContext
+) -> None:
+    assert can_track([tl_context], member_context, "edit", actor_person_id=20) == "leader"
+
+
+def test_tl_tracks_member_who_moved_team_for_earlier_week(tl_context: MembershipContext) -> None:
+    # Built as of the week entered (team 20), not today's team.
+    as_of_week = _ctx(team_id=20)
+    assert can_track([tl_context], as_of_week, "edit", actor_person_id=20) == "leader"
+
+
+def test_tl_cannot_track_member_of_another_team(tl_context: MembershipContext) -> None:
+    assert can_track([tl_context], _ctx(team_id=21), "edit", actor_person_id=20) is None
+
+
+def test_lcvp_tracks_member_of_any_function_in_lc(lcvp_context: MembershipContext) -> None:
+    target = _ctx(function_id=BNM, team_id=30)
+    assert can_track([lcvp_context], target, "create", actor_person_id=30) == "leader"
+
+
+def test_lcvp_cannot_track_another_lcvp(lcvp_context: MembershipContext) -> None:
+    other = _ctx(position_key="lcvp", position_rank=3, function_id=BNM, team_id=None)
+    assert can_track([lcvp_context], other, "view", actor_person_id=30) is None
+
+
+def test_two_memberships_self_for_either() -> None:
+    ogx = _ctx(membership_id=80, person_id=800)
+    bnm = _ctx(membership_id=81, person_id=800, function_id=BNM, team_id=31)
+    assert can_track([ogx, bnm], bnm, "create", actor_person_id=800) == "self"
+    someone_else = _ctx(membership_id=82, person_id=801, function_id=BNM, team_id=31)
+    assert can_track([ogx, bnm], someone_else, "create", actor_person_id=800) is None
+
+
+def test_member_has_no_goal_grant(member_context: MembershipContext) -> None:
+    assert not can_set_goal([member_context], level="member", lc_id=100, target=_ctx())
+    assert not can_set_goal([member_context], level="team", lc_id=100, function_id=5, team_id=20)
+    assert not can_set_goal([member_context], level="function", lc_id=100, function_id=5)
+
+
+def test_lcvp_sets_own_function_goal_not_other_function(lcvp_context: MembershipContext) -> None:
+    assert can_set_goal([lcvp_context], level="function", lc_id=100, function_id=5)
+    assert not can_set_goal([lcvp_context], level="function", lc_id=100, function_id=BNM)
+
+
+def test_lcvp_function_goal_not_widened_by_a_lower_membership(
+    lcvp_context: MembershipContext,
+) -> None:
+    # An oGV LCVP who is also a BnM member doesn't get the BnM function goal.
+    bnm_member = _ctx(membership_id=72, person_id=30, function_id=BNM, team_id=31)
+    assert not can_set_goal(
+        [lcvp_context, bnm_member], level="function", lc_id=100, function_id=BNM
+    )
+
+
+def test_lcvp_sets_team_and_member_goals_in_any_function(lcvp_context: MembershipContext) -> None:
+    assert can_set_goal([lcvp_context], level="team", lc_id=100, function_id=BNM, team_id=31)
+    target = _ctx(function_id=BNM, team_id=31)
+    assert can_set_goal([lcvp_context], level="member", lc_id=100, target=target)
+
+
+def test_lcp_sets_any_function_goal_in_own_lc_only(lcp_context: MembershipContext) -> None:
+    assert can_set_goal([lcp_context], level="function", lc_id=100, function_id=BNM)
+    assert not can_set_goal([lcp_context], level="function", lc_id=101, function_id=BNM)
+
+
+def test_tl_sets_own_team_goal_not_other_team(tl_context: MembershipContext) -> None:
+    assert can_set_goal([tl_context], level="team", lc_id=100, function_id=5, team_id=20)
+    assert not can_set_goal([tl_context], level="team", lc_id=100, function_id=5, team_id=21)
+    assert not can_set_goal([tl_context], level="function", lc_id=100, function_id=5)
+
+
+def test_tl_sets_member_goal_for_own_team_member(
+    tl_context: MembershipContext, member_context: MembershipContext
+) -> None:
+    assert can_set_goal([tl_context], level="member", lc_id=100, target=member_context)
+    assert not can_set_goal([tl_context], level="member", lc_id=100, target=_ctx(team_id=21))
+
+
+def test_nobody_sets_own_member_goal(lcvp_context: MembershipContext) -> None:
+    assert not can_set_goal([lcvp_context], level="member", lc_id=100, target=lcvp_context)
+
+
+def test_member_goal_target_must_be_in_the_lc(lcvp_context: MembershipContext) -> None:
+    assert not can_set_goal([lcvp_context], level="member", lc_id=100, target=_ctx(lc_id=101))
+
+
+def test_mcvp_sets_goals_in_any_lc(mcvp_context: MembershipContext) -> None:
+    assert can_set_goal([mcvp_context], level="function", lc_id=101, function_id=BNM)
+    assert can_set_goal([mcvp_context], level="team", lc_id=101, function_id=BNM, team_id=40)
+    assert can_set_goal([mcvp_context], level="member", lc_id=101, target=_ctx(lc_id=101))
+
+
+def test_tl_who_is_also_a_member_elsewhere_cannot_track_peers_on_the_member_team() -> None:
+    """A TL of oGX team 100 who is a plain BnM Member of team 200: their TL `team`
+    scope belongs to team 100, so a BnM teammate (a Member, ranked below a TL) is
+    still not theirs to track. Found in the final review, 2026-12-28."""
+    tl = _ctx(
+        membership_id=1,
+        person_id=10,
+        position_key="team_leader",
+        position_rank=2,
+        function_id=5,
+        team_id=100,
+    )
+    mem = _ctx(membership_id=2, person_id=10, function_id=6, team_id=200)
+    peer = _ctx(membership_id=3, person_id=11, function_id=6, team_id=200)
+    own_team_member = _ctx(membership_id=4, person_id=12, function_id=5, team_id=100)
+
+    for action in ("view", "create", "edit"):
+        assert can_track([tl, mem], peer, action, actor_person_id=10) is None
+        assert can_track([tl, mem], own_team_member, action, actor_person_id=10) == "leader"

@@ -96,16 +96,17 @@ describe('placeholder pages and the profile', () => {
     }
   })
 
-  it('shows the Tracking scaffold, with "Track someone" hidden from a Member', async () => {
+  it('shows Tracking, with the "Track someone" tab hidden from a Member', async () => {
     await renderApp('member', '/tracking', true)
     expect(await screen.findByRole('heading', { name: 'Tracking' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'My tracking' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Track someone' })).not.toBeInTheDocument()
+    // My tracking is a Member's only tab, so the tab bar is hidden altogether.
+    expect(await screen.findByRole('region', { name: 'My tracking' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Track someone' })).not.toBeInTheDocument()
   })
 
   it('shows "Track someone" to a Team Leader, who may edit their team’s kpi_record', async () => {
     await renderApp('tl', '/tracking', true)
-    expect(await screen.findByRole('heading', { name: 'Track someone' })).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: 'Track someone' })).toBeInTheDocument()
   })
 
   it('shows the Data scaffold, with a Filters section and no Build a report dialog until asked', async () => {

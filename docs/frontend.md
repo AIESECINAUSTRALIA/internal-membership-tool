@@ -224,16 +224,21 @@ catalog (spec §4.3 TODO), so anywhere a real number would appear, the page show
 table or chart in its intended shape but empty — "No data exists", the same fixed
 wording used everywhere else (spec §2A).
 
-- **Tracking** (`pages/TrackingPage.tsx`): a function switcher (`ToggleButtonGroup`)
-  for anyone who holds more than one function at once (`auth/permissions.ts`,
-  `distinctFunctions`). "My tracking" always shows, empty. "Track someone" shows only
-  with `canTrackOthers` (`kpi_record.edit` wider than `own`), searches with the
-  existing `listMembers`, and narrows results to people the actor may track with
-  `trackableRoleIds` — the same two-check hierarchy rule as Extend term and Move to
-  team, now generalised in `permissions.ts` as `canActOnTarget`. **Simplification**:
-  `listMembers` is scoped by `membership.view`, not `kpi_record`, so the search
-  candidates are an approximation until a KPI-scoped search exists on the real
-  backend.
+- **Tracking** (`pages/TrackingPage.tsx`): **built (MVP step 3)**, no longer a scaffold.
+  Tabs, each shown by permission: My tracking, Track someone (`canTrackOthers`), My team
+  (when `listTrackableTeams` finds a team, or always for MC), Set goals (a `kpi_goal` or
+  `function_goal` grant). Components live in `components/tracking/`:
+  `ScorecardGrid` (metrics × 6 weeks), `TeamWeekTable` (people × metrics, one week),
+  `GoalEditor` (metrics × months), `NumberCell` / `ReadOnlyCell` (one number box:
+  `type="text"` with `inputmode="numeric"`, whole numbers checked by `lib/cellInput.ts`;
+  locked cells are grey text), `WeekStepper` (‹ › one week, "This week"), `SaveBar`,
+  `GridLegend`, `MetricName`, `useFitCount` (how many weeks fit), `PersonSearch` (shared
+  by Track someone and Set goals, ten to a page; `listMembers` narrowed with
+  `trackableRoleIds`, an approximation the server re-checks), and `useDiscardGuard` (asks
+  before throwing away unsaved numbers). Arrow-key movement between boxes is
+  `lib/cellNavigation.ts`. The tab bar hides when My tracking is the only tab. Weeks run Monday to Sunday (`lib/weeks.ts`, same labels as the backend). The
+  mock (`api/mock/mockTracking.ts`) follows the backend's rules. Why it works this way:
+  `docs/design/tracking-and-goals.md`.
 - **Data** (`pages/DataPage.tsx`): scope tabs (Team/Function/LC/Australia-wide) from
   `availableDataScopes`, an LC picker for `all`-scope viewers, a start/end
   `DatePicker` pair (§6), an empty summary table and an empty chart panel, and a

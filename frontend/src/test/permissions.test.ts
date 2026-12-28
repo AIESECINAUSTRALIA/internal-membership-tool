@@ -412,3 +412,22 @@ describe('homepage chart follows the position', () => {
     expect(homeChartScope(actingMembership(actor))).toBe(scope)
   })
 })
+
+describe('tracking: each grant counts only for the membership holding it', () => {
+  it("a TL who is also a BnM Member can't track fellow BnM Members, but can track their own team", async () => {
+    // The tl persona leads oGV Team A and is a plain Member of BnM Team A.
+    const { api, me, actor, rows } = await signInAs('tl')
+    const roleIn = (teamId: string) =>
+      rows
+        .filter((r) => r.personId !== me.person.id)
+        .flatMap((r) => r.roles.map((role) => ({ row: r, role })))
+        .find(({ role }) => role.teamId === teamId && role.position.key === 'member')!
+
+    const bnmPeer = roleIn('team-usyd-bnm-a')
+    const ownTeam = roleIn('team-usyd-ogv-a')
+
+    expect(trackableRoleIds(actor, me.permissions, bnmPeer.row)).not.toContain(bnmPeer.role.membershipId)
+    expect(trackableRoleIds(actor, me.permissions, ownTeam.row)).toContain(ownTeam.role.membershipId)
+    await expect(api.getTrackingGrid(bnmPeer.role.membershipId)).rejects.toThrow()
+  })
+})

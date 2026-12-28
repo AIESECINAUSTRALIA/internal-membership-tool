@@ -222,6 +222,17 @@ def metric_available_to(function_id: int | None) -> ColumnElement[bool]:
     return or_(linked_here, and_(~has_links, legacy))
 
 
+def metric_bounds(metric: Attribute) -> tuple[float | None, float | None]:
+    """The metric's `validation` min and max as numbers (None = no limit). Counts are
+    seeded with min 0; NPS metrics with -100 and 100."""
+    rules = metric.validation or {}
+
+    def number(bound: object) -> float | None:
+        return float(bound) if isinstance(bound, int | float) else None
+
+    return number(rules.get("min")), number(rules.get("max"))
+
+
 def is_metric_available(session: Session, attribute: Attribute, function_id: int | None) -> bool:
     """`metric_available_to` for one attribute."""
     found = session.execute(

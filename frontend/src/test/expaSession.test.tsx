@@ -157,6 +157,8 @@ describe('meFromResponse', () => {
         team: { id: '5', name: 'oGV Team 1' },
         startDate: '2020-01-01',
         endDate: null,
+        // Not sent by this response: an older backend reads as "not primary".
+        isPrimary: false,
       },
     ])
     expect(me.permissions).toEqual([])

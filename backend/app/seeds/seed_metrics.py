@@ -66,6 +66,77 @@ class MetricSeed:
     min: float | None = 0
     max: float | None = None
 
+    @property
+    def category(self) -> str:
+        """The heading it's grouped under (see CATEGORIES below); "" if none."""
+        return CATEGORY_OF.get(self.key, "")
+
+
+# --- Headings --------------------------------------------------------------------
+# The heading each metric is grouped under in Tracking and Set goals (stored in
+# `attribute.category`). Kept in one place so the list of headings stays short; a
+# test pins it, because a typo would quietly make a heading of its own. Migration
+# 0007 holds a frozen copy for databases seeded before headings existed.
+
+CATEGORIES: dict[str, tuple[str, ...]] = {
+    "Outreach": (
+        "initial_contact",
+        "final_contact",
+        "ec_booked",
+        "ec_sat",
+        "ir_calls",
+        "faculty_contacts",
+        "lecturers_contacted",
+        "lecture_bashes",
+        "hours_stalling",
+        "stalls",
+    ),
+    "Social": (
+        "accounts_engaged",
+        "national_socials_contribution",
+        "posts_created",
+        "instagram_followers",
+    ),
+    "Email": ("newsletters_sent", "brevo_emails"),
+    "Events": ("event_su", "event_attendance", "event_nps", "events_run"),
+    "Leads": (
+        "bd_lead_gen",
+        "bd_lead_gen_fu",
+        "bd_lead_con",
+        "er_lead_gen",
+        "er_lead_gen_fu",
+        "er_lead_con",
+    ),
+    "Partners": (
+        "bd_meeting",
+        "bd_meeting_fu",
+        "bd_partner_showcase",
+        "er_meeting",
+        "er_meeting_fu",
+        "er_partner_showcase",
+        "new_contracts",
+        "bd_reraise_contracts",
+        "er_new_mous",
+        "er_reraise_mous",
+    ),
+    "Revenue": ("total_revenue", "bd_revenue"),
+    "People": ("hr_size",),
+    "Satisfaction": ("bd_partner_nps", "bd_delegate_nps", "er_partner_nps", "er_delegate_nps"),
+    "Exchange": (
+        "expa_eoi",
+        "expa_ogv_open",
+        "expa_ogv_applied",
+        "expa_ogv_accepted",
+        "expa_ogv_approved",
+        "expa_ogv_approval_broken",
+        "expa_ogv_realised",
+        "expa_ogv_realisation_broken",
+        "expa_ogv_finished",
+        "expa_ogv_completed",
+    ),
+    "Process times": ("expa_ogv_pt_open_app", "expa_ogv_pt_app_acc", "expa_ogv_pt_acc_apd"),
+}
+CATEGORY_OF: dict[str, str] = {key: name for name, keys in CATEGORIES.items() for key in keys}
 
 # --- Function groups ----------------------------------------------------------
 # LCs name the same work differently, so a metric links to every naming variant.
@@ -382,6 +453,7 @@ def _insert_missing_metrics(session: Session, function_ids: dict[str, int]) -> N
             validation=_validation(metric),
             aggregation=metric.aggregation,
             active=metric.active,
+            category=metric.category or None,
         )
         session.add(attribute)
         session.flush()

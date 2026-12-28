@@ -6,6 +6,7 @@ from app.api.v1 import (
     attributes,
     auth,
     dev_auth,
+    goals,
     home,
     lcs,
     me,
@@ -14,6 +15,7 @@ from app.api.v1 import (
     people,
     positions_functions,
     reference,
+    tracking,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -28,3 +30,5 @@ api_router.include_router(attributes.router)
 api_router.include_router(me.router)
 api_router.include_router(people.router)
 api_router.include_router(memberships.router)
+api_router.include_router(tracking.router)
+api_router.include_router(goals.router)

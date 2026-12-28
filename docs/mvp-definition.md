@@ -862,40 +862,46 @@ TL and an MCVP to test anything.
 
 ### Step 3: tracking and goal setting (6 h)
 
-- [ ] **3.1 Tracking API** (1.5 h)
-  - `GET /api/v1/tracking/{membership_id}?week=<any date in the week>` returns the linked metrics with that
-    week's values. `GET …/history?start=&end=` returns rows of week, metric, value and
-    recorded by.
-  - `PUT /api/v1/tracking/{membership_id}` takes `{week: <the week's Monday>, values: {metric_key: number|null}}`.
-    It upserts one row per metric for that week (null clears), with `source = self` or
-    `leader`, all in one transaction, audit-logged with keys only.
-  - Permission: own membership, or the matrix grant plus the rank check (§3.4), reusing
-    `permissions.py`: recording for someone else must call `can_act_on_target(...,
-    "kpi_record", "create")` (and `"edit"` to change a value). An LCVP's grant is `lc`
-    scope since 2.3, so they track every function of their LC; `record_kpi` still only
-    takes metrics of the target membership's function.
-  - Done when: tests cover own, leader-on-lower-rank, refused equal rank, refused other LC,
-    and that a second save updates rather than duplicates.
-- [ ] **3.2 My tracking UI** (1.5 h)
-  - `TrackingPage.tsx`: function switcher, week picker (Monday–Sunday weeks, scrolls back and forward, defaults to last completed week),
-    one number field per metric, Save, then a history table below.
-- [ ] **3.3 Track someone UI** (1 h)
-  - Pick a person (the existing search), then the same form for their membership. Saved as
-    `leader`.
-- [ ] **3.4 Goals API** (1 h)
-  - `GET /api/v1/goals?level=&id=&start=&end=` and `PUT /api/v1/goals` (level, target,
-    metric, month, value, or a weekly value converted to monthly: × days in the month ÷ 7,
-    `sum` metrics only). **Also here, from the schema review (2026-12-10):** an atomic upsert
-    (`ON CONFLICT DO UPDATE` on `uq_kpi_goal_level_metric_month`) so two saves at once don't
-    fail; a range check on `value` (it's `Numeric(12, 2)`) with a clear error; indexes on
-    `kpi_goal`'s foreign keys. Who may set what:
-    section 11. Audit-logged.
-  - Done when: tests cover VP sets function goal, TL sets team and member goals, refused for
-    a peer or another LC, and a member can't set their own.
-- [ ] **3.5 Set goals UI** (1 h)
-  - On Tracking: "Set goals" for a function, team or member below you (the same person
-    picker as 3.3), with a per-month or per-week input. "My tracking" shows the member's own
-    goal next to each metric.
+Built 2026-12-28. How it works and why: `docs/design/tracking-and-goals.md`. During
+planning, the one-week form below became a **scorecard grid** (metrics × 6 weeks), and the
+team table (the stretch goal) was built as well. The API changed to match.
+
+- [x] **3.1 Tracking API**
+  - `GET /api/v1/tracking/{membership_id}?end=&weeks=6` returns the metrics, the weeks
+    (each marked editable or not), the values and the member's weekly goals.
+    `PUT /api/v1/tracking/{membership_id}` takes only the changed boxes,
+    `{changes: [{week, metric, value|null}]}` (null clears), one transaction, `source =
+    self` or `leader`, audit-logged with keys only.
+  - Team table: `GET /api/v1/tracking/teams`, `GET`/`PUT /api/v1/tracking/teams/{team_id}`.
+  - Permission: own membership (within the edit window, D3), or the matrix grant plus the
+    rank check (§3.4). An LCVP's grant is `lc` scope since 2.3. `record_kpi` still only
+    takes the target membership's function's metrics.
+  - Tests cover own, leader on lower rank, refused equal rank, refused other LC, a second
+    save updating rather than duplicating, the edit window, future weeks, and weeks outside
+    the membership.
+- [x] **3.2 My tracking UI**: the scorecard grid. Function switcher (primary membership
+  first), Earlier/Later weeks, "Nothing to report" per week, Enter moves down, Save sends
+  only the changed boxes, asks before throwing away unsaved numbers.
+- [x] **3.3 Track someone UI**: pick a person (the existing search), then the same grid for
+  their membership. Saved as `leader`. **Plus the team table** (My team tab): one week, one
+  row per person.
+- [x] **3.4 Goals API**
+  - `GET /api/v1/goals/targets`, `GET /api/v1/goals?level=&lcId=&functionId=&teamId=&membershipId=&start=&end=`
+    and `PUT /api/v1/goals` (`{target, changes: [{metric, month, value, per}]}`; a weekly
+    value becomes monthly: × days in the month ÷ 7, `sum` metrics only). An atomic upsert
+    (`ON CONFLICT DO UPDATE` on `uq_kpi_goal_level_metric_month`), a range check on
+    `value`, indexes on `kpi_goal`'s foreign keys. Who may set what: section 11, decisions
+    D9–D10. Audit-logged.
+  - Tests cover a VP setting a function goal, a TL setting team and member goals, refusals
+    for a peer or another LC, and a member not being able to set their own.
+- [x] **3.5 Set goals UI**: on Tracking, "Set goals" for a function, team or person below you
+  (the same person search as 3.3), per month or per week (counts only). "My tracking" shows
+  the member's own weekly goal next to each metric.
+
+**Phase 2 (flagged, not built):** colouring against goal, reminders for missing weeks, a
+per-function self-reporting rule, CSV import of tracking (DEV-55), a server-side "people I
+can track" search, the edit window as an admin setting, and "Set below: N" in the goal
+editor (after 5.1).
 
 ---
 

@@ -84,6 +84,7 @@ import type {
 } from '../types'
 import { shortLabel } from '../../lib/labels'
 import { definitionProblem, KEY_PATTERN } from './attributeRules'
+import { createMockTracking } from './mockTracking'
 import {
   ATTRIBUTES,
   buildSeed,
@@ -469,8 +470,28 @@ export function createMockApi(options: MockApiOptions = {}): Api {
   const levelProblem = (pos: Position, lc: Lc) =>
     pos.level === lc.type ? null : `${pos.label} can't be used in ${lc.type === 'mc' ? 'the MC' : 'an LC'}.`
 
+  // Tracking and goals live in their own module, with their own store.
+  const tracking = createMockTracking({
+    db,
+    attributes: () => attributes,
+    functions: () => functions,
+    lcOf,
+    today,
+    wait,
+    requireActor,
+    targetOf,
+    positionLabel: (key) => position(key).label,
+    personName: (personId) => {
+      const p = personById(personId)
+      return p ? `${p.firstName} ${p.lastName}`.trim() : 'Unknown'
+    },
+    memberPosition: () => position('member'),
+  })
+
   // ---- Api ----------------------------------------------------------------
   return {
+    ...tracking,
+
     async getMe() {
       await wait()
       return sessionPersonId && personById(sessionPersonId) ? buildMe(sessionPersonId) : null

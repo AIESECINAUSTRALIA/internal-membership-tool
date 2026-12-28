@@ -58,6 +58,29 @@ def test_posts_created_is_marketing_only() -> None:
     assert set(BY_KEY["posts_created"].functions) == MARKETING
 
 
+def test_every_metric_has_a_category() -> None:
+    """Tracking and Set goals group metrics under these headings."""
+    missing = [metric.key for metric in METRICS if not metric.category]
+    assert missing == []
+
+
+def test_categories_are_a_short_list() -> None:
+    """A typo would make a heading of its own, so the set of headings is pinned."""
+    assert {metric.category for metric in METRICS} == {
+        "Email",
+        "Events",
+        "Exchange",
+        "Leads",
+        "Outreach",
+        "Partners",
+        "People",
+        "Process times",
+        "Revenue",
+        "Satisfaction",
+        "Social",
+    }
+
+
 # --- Seeded into the database -------------------------------------------------
 
 
@@ -101,6 +124,12 @@ def test_ogv_sees_five_metrics(seeded: Session) -> None:
         "ec_sat",
         "ir_calls",
     }
+
+
+def test_seed_stores_each_category(seeded: Session) -> None:
+    assert _metric(seeded, "event_su").category == "Events"
+    assert _metric(seeded, "ec_booked").category == "Outreach"
+    assert _metric(seeded, "posts_created").category == "Social"
 
 
 def test_shared_metric_is_stored_once(seeded: Session) -> None:

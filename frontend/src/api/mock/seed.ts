@@ -134,6 +134,8 @@ const mc = (positionKey: string): MatrixRow[] => [
   row(positionKey, 'analytics_report', 'view', 'all'),
   row(positionKey, 'analytics_report', 'export', 'all'),
   row(positionKey, 'function', 'manage', 'all'), // spec §2A.8: every MC position
+  row(positionKey, 'kpi_goal', 'create', 'all'), // team and member goals (MVP section 11)
+  row(positionKey, 'function_goal', 'create', 'all'),
   row(positionKey, 'odm', 'view', 'all'),
   // Admin console (§2A.2): every MC position, so the capability is never held by one
   // named person. `lc`/`person`/`audit_log` are admin-only resources, distinct from
@@ -153,6 +155,8 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('member', 'member_record', 'edit', 'own'),
   row('member', 'kpi_record', 'view', 'own'),
   row('member', 'kpi_record', 'create', 'own'),
+  // Own corrections, limited to a time window (backend `own_edit_deadline`).
+  row('member', 'kpi_record', 'edit', 'own'),
   // Team Leader: their team. May add and extend, but NOT move people between teams.
   row('team_leader', 'member_record', 'view', 'own'),
   row('team_leader', 'member_record', 'edit', 'own'),
@@ -163,6 +167,7 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('team_leader', 'kpi_record', 'create', 'team'),
   row('team_leader', 'kpi_record', 'edit', 'team'),
   row('team_leader', 'analytics_report', 'view', 'function'),
+  row('team_leader', 'kpi_goal', 'create', 'team'),
   // LC Vice President: read the whole LC; add, change and track members and TLs in any
   // function of their LC (Tech Lead, 2026-12-22). Same rows as the backend matrix.
   row('lcvp', 'member_record', 'view', 'own'),
@@ -175,6 +180,10 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('lcvp', 'kpi_record', 'create', 'lc'),
   row('lcvp', 'kpi_record', 'edit', 'lc'),
   row('lcvp', 'analytics_report', 'view', 'function'),
+  // Goals (Tech Lead, 2026-12-28): team and member goals in any function of the LC,
+  // the function's own goal only for their own function.
+  row('lcvp', 'kpi_goal', 'create', 'lc'),
+  row('lcvp', 'function_goal', 'create', 'function'),
   // LC President: everything in their LC.
   row('lcp', 'member_record', 'view', 'own'),
   row('lcp', 'member_record', 'edit', 'own'),
@@ -187,6 +196,8 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('lcp', 'kpi_record', 'edit', 'lc'),
   row('lcp', 'analytics_report', 'view', 'lc'),
   row('lcp', 'analytics_report', 'export', 'lc'),
+  row('lcp', 'kpi_goal', 'create', 'lc'),
+  row('lcp', 'function_goal', 'create', 'lc'),
   row('lcvp', 'odm', 'view', 'lc'),
   row('lcp', 'odm', 'view', 'lc'),
   ...mc('mcd'),

@@ -32,6 +32,8 @@ const BLACK = '#000000'
 const WHITE = '#FFFFFF'
 /** Decorative lines only (table rules, dividers). Component edges use slate instead. */
 const DIVIDER = '#D9DBDF'
+/** Edge of an empty Tracking box: 3.09:1 on white, the lightest that passes WCAG 1.4.11. */
+const QUIET_FIELD_EDGE = '#8F9399'
 
 /** Brand colours. Use them as FILLS, borders, icons and marks, never as text colour. */
 export const brand = {
@@ -198,6 +200,11 @@ export const theme = createTheme({
           backgroundColor: WHITE,
           // Field edges need 3:1 against white (WCAG 1.4.11), so use slate, not MUI's default.
           '& .MuiOutlinedInput-notchedOutline': { borderColor: brand.slate },
+          // Empty Tracking boxes (class set by NumberCell) get a lighter edge so a grid of
+          // them doesn't look heavy. #8F9399 is the lightest gray still 3:1 on white
+          // (3.09:1), so the box stays visible to people with low vision. Hover and focus
+          // below still turn it black.
+          '&.cell-empty .MuiOutlinedInput-notchedOutline': { borderColor: QUIET_FIELD_EDGE },
           '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: BLACK },
           '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: BLACK, borderWidth: 2 },
           '&.Mui-error .MuiOutlinedInput-notchedOutline': { borderColor: brand.volunteer, borderWidth: 2 },
