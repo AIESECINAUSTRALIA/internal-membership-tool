@@ -148,6 +148,17 @@ describe('EXPA link rules on the server', () => {
 })
 
 describe('membership rules on the server', () => {
+  // A fixed day in the middle of a mock term (Aug–Dec). With the real date, "starts in 5
+  // days" crossed into the next term from 27 Dec (and 27 Jul): Sam's membership had already
+  // ended by then, so there was nothing to transfer from or overlap with.
+  const TODAY = '2026-09-22'
+  const inDays = (n: number) => dayjs(TODAY).add(n, 'day').format('YYYY-MM-DD')
+  const apiAs = async (persona: PersonaKey) => {
+    const api = createMockApi({ persona, latencyMs: 0, today: () => TODAY })
+    await api.signIn()
+    return api
+  }
+
   const assign = (overrides: Record<string, unknown> = {}) => ({
     lcId: 'lc-mu',
     positionKey: 'member',

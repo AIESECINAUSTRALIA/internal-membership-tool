@@ -130,11 +130,10 @@ for someone ranked strictly below you, and only within your grant's scope.
 - **D11 Goal values.** Goals follow the metric's own limits, so a negative NPS goal is
   allowed. They also have to fit the column (±9,999,999,999.99). A goal of 0 means "no
   goal": the row is deleted, so the next level down applies instead. A goal is stored per
-  month. For counts (`sum` metrics) you can type a weekly number, and the server converts
-  it to a month: weekly × days in the month ÷ 7, rounded to a whole number (10 a week in
-  December becomes 44). Goals are typed as whole numbers, like tracked numbers. Averaged and
-  latest-value metrics (such as NPS) can only be set per month, because adding up weeks
-  makes no sense for them.
+  month. Goals are typed as whole numbers, like tracked numbers. The API still accepts a
+  weekly rate for a count (`per: "week"`), stored as the month's goal: × days in the
+  month ÷ 7, rounded to a whole number (10 a week in December becomes 44), counts only.
+  Set goals no longer sends it: its Per week sets goals for specific weeks instead (D12a).
 - **D12 The weekly goal in the grid** is the member's monthly goal for the month the week
   starts in × 7 ÷ days in that month (counts). Averaged and latest-value metrics show the
   monthly goal as it is.

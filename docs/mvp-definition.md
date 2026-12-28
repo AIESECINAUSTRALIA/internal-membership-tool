@@ -880,25 +880,31 @@ team table (the stretch goal) was built as well. The API changed to match.
     save updating rather than duplicating, the edit window, future weeks, and weeks outside
     the membership.
 - [x] **3.2 My tracking UI**: the scorecard grid. Function switcher (primary membership
-  first), Earlier/Later weeks, "Nothing to report" per week, Enter moves down, Save sends
-  only the changed boxes, asks before throwing away unsaved numbers.
+  first, plus recently ended memberships whose weeks are still open), ‹ › one week at a
+  time and "This week", as many weeks as fit, metrics grouped under headings, "Nothing to
+  report" per week, arrow keys and Enter move between boxes, a tick on numbers that meet
+  the weekly goal, Save sends only the changed boxes, asks before throwing away unsaved
+  numbers.
 - [x] **3.3 Track someone UI**: pick a person (the existing search), then the same grid for
   their membership. Saved as `leader`. **Plus the team table** (My team tab): one week, one
   row per person.
 - [x] **3.4 Goals API**
   - `GET /api/v1/goals/targets`, `GET /api/v1/goals?level=&lcId=&functionId=&teamId=&membershipId=&start=&end=`
-    and `PUT /api/v1/goals` (`{target, changes: [{metric, month, value, per}]}`; a weekly
-    value becomes monthly: × days in the month ÷ 7, `sum` metrics only). An atomic upsert
+    and `PUT /api/v1/goals` (`{target, changes: [{metric, month, value, per}], weekChanges:
+    [{metric, week, value}]}`). Week goals (`kpi_week_goal`, design doc D12a) replace the
+    month's spread-out figure for one week only. An atomic upsert
     (`ON CONFLICT DO UPDATE` on `uq_kpi_goal_level_metric_month`), a range check on
     `value`, indexes on `kpi_goal`'s foreign keys. Who may set what: section 11, decisions
     D9–D10. Audit-logged.
   - Tests cover a VP setting a function goal, a TL setting team and member goals, refusals
     for a peer or another LC, and a member not being able to set their own.
 - [x] **3.5 Set goals UI**: on Tracking, "Set goals" for a function, team or person below you
-  (the same person search as 3.3), per month or per week (counts only). "My tracking" shows
-  the member's own weekly goal next to each metric.
+  (the same person search as 3.3), per month, or per week to set goals for specific
+  weeks of one month. "My tracking" shows the member's own weekly goal next to each
+  metric: the week's own goal where set, otherwise the month's spread out.
 
-**Phase 2 (flagged, not built):** colouring against goal, reminders for missing weeks, a
+**Phase 2 (flagged, not built):** colouring against goal beyond the "meets the goal" tick,
+editing a metric's heading in the Admin console, reminders for missing weeks, a
 per-function self-reporting rule, CSV import of tracking (DEV-55), a server-side "people I
 can track" search, the edit window as an admin setting, and "Set below: N" in the goal
 editor (after 5.1).
