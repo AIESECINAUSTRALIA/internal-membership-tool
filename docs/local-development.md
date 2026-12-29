@@ -325,9 +325,14 @@ takes about 10 seconds. Details: `docs/data-model.md`, "The demo seed".
   already there.
 - To see it, use the local dev sign-in (`DEV_LOGIN_ENABLED=true`, `VITE_AUTH_MODE=dev`;
   `docs/auth.md`, "Local dev sign-in") and pick **Hana Hart**, MU's oGV LCVP. The
-  Members pages and Profile show the demo. The Home chart, Tracking and Data pages still
-  draw from the mock until their steps wire them to the backend (the backend's
-  `GET /api/v1/home/chart` already answers with demo data).
+  Members pages, Profile, Tracking and the Data page show the demo. The Home chart still
+  draws from the mock until step 7 wires it (the backend's `GET /api/v1/home/chart`
+  already answers with demo data).
+- **Exchange numbers are made up** too, so the Data page works without an EXPA token:
+  weekly funnel counts and monthly sign-ups and process times for each LC, with the
+  MC row as their sum. They're only added when no EXPA numbers are stored at all, so
+  they never mix with a real sync. `make expa-sync` replaces them with real ones for
+  the weeks it covers.
 - To start over: `docker compose down -v && make bootstrap && make seed-demo`. This
   **wipes your local database**.
 - Never run it against a database with real members on it, and never commit

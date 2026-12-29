@@ -65,6 +65,8 @@ class MetricSeed:
     active: bool = True
     min: float | None = 0
     max: float | None = None
+    # True when a smaller number is better (process times, broken exchanges).
+    lower_is_better: bool = False
 
     @property
     def category(self) -> str:
@@ -96,6 +98,8 @@ FUNNEL_STAGES: dict[str, str] = {
     "finished": "Finished",
     "completed": "Completed",
 }
+# Stages where a smaller number is better (the Data page flips their GvA label).
+BROKEN_STAGES = ("approval_broken", "realisation_broken")
 # Process times -> label (prefixed with the product's). Keys are `expa_<product>_<time>`.
 PROCESS_TIMES: dict[str, str] = {
     "pt_open_app": "Process Time Open→App",
@@ -183,6 +187,7 @@ def _expa(
     unit: str = "count",
     aggregation: MetricAggregation = MetricAggregation.SUM,
     description: str = _EXPA_NOTE,
+    lower_is_better: bool = False,
 ) -> MetricSeed:
     return MetricSeed(
         key=key,
@@ -193,6 +198,7 @@ def _expa(
         unit=unit,
         aggregation=aggregation,
         active=False,
+        lower_is_better=lower_is_better,
     )
 
 
@@ -208,6 +214,8 @@ def _product_numbers(product: str) -> list[MetricSeed]:
             f"{label} {suffix}",
             MARKETING + (product,) if (product, stage) == ("ogv", "applied") else (product,),
             (product,),
+            # Fewer broken approvals or realisations is better.
+            lower_is_better=stage in BROKEN_STAGES,
         )
         for stage, suffix in FUNNEL_STAGES.items()
     ]
@@ -219,6 +227,7 @@ def _product_numbers(product: str) -> list[MetricSeed]:
             (product,),
             unit="days",
             aggregation=MetricAggregation.AVERAGE,
+            lower_is_better=True,  # a shorter process is better
         )
         for time, time_label in PROCESS_TIMES.items()
     ]
@@ -476,6 +485,7 @@ def _insert_missing_metrics(session: Session, function_ids: dict[str, int]) -> N
             unit=metric.unit,
             validation=_validation(metric),
             aggregation=metric.aggregation,
+            lower_is_better=metric.lower_is_better,
             active=metric.active,
             category=metric.category or None,
         )

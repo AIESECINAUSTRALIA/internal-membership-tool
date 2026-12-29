@@ -1,47 +1,168 @@
-import { Box, Button, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material'
+import { Box, Button, Paper, Stack, Typography } from '@mui/material'
 import { DatePicker } from '@mui/x-date-pickers/DatePicker'
 import BarChartOutlined from '@mui/icons-material/BarChartOutlined'
 import dayjs, { type Dayjs } from 'dayjs'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
+import { useApi } from '../api/ApiContext'
 import { useReferenceData } from '../api/ReferenceDataContext'
-import type { Lc, Scope } from '../api/types'
+import type { ExchangePeople, GvaBreakdown, GvaReport, GvaSeries, GvaTarget, GvaView } from '../api/types'
 import { useAuth } from '../auth/authContext'
-import { availableDataScopes, widestScope } from '../auth/permissions'
-import { EmptyChartState, EmptyDataTable } from '../components/EmptyState'
+import { actingPosition, actorFromMe } from '../auth/permissions'
+import { BreakdownTable } from '../components/data/BreakdownTable'
+import { DataBreadcrumb } from '../components/data/DataBreadcrumb'
+import { GvaTable } from '../components/data/GvaTable'
+import { MetricChart } from '../components/data/MetricChart'
+import { PerformanceTable } from '../components/data/PerformanceTable'
 import { NotBuiltYetDialog } from '../components/NotBuiltYetDialog'
 import { OptionToggleGroup } from '../components/OptionToggleGroup'
-import { SCOPE_LABELS } from '../lib/labels'
+import { type DataPreset, PRESET_LABELS, presetRange } from '../lib/dataRanges'
 
-/** What the "next level up" is called in the summary table for a given scope. */
-const GROUP_LABEL: Record<Scope, string> = { own: 'You', team: 'Member', function: 'Team', lc: 'Function', all: 'LC' }
-const ALL_LCS = 'all'
+const ISO = 'YYYY-MM-DD'
+type PresetChoice = DataPreset | 'custom'
+
+/** The view to ask for again: a target with only the ids its level needs. */
+function viewOf(target: GvaTarget): GvaView {
+  switch (target.level) {
+    case 'australia':
+      return { level: 'australia' }
+    case 'lc':
+      return { level: 'lc', lcId: target.lcId! }
+    case 'function':
+      return { level: 'function', lcId: target.lcId!, functionId: target.functionId! }
+    case 'team':
+      return { level: 'team', teamId: target.teamId! }
+    default:
+      return { level: 'member', membershipId: target.membershipId! }
+  }
+}
 
 /**
- * Data (spec §2A.7, §6): summaries and graphs, with a custom date range and a
- * data-analytics report generator SEPARATE from the official NAMs / SONA / MTR
- * reports (§7). The KPI catalog is still a spec TODO (§4.3), so the summary and graph
- * are shown in their intended shape but empty ("No data exists", spec §2A).
+ * Data (MVP step 5, docs/data-page.md): goal vs actual for any date range and level.
+ *
+ * - The page opens on the person's widest view (MC: Australia, LCP: their LC, LCVP or
+ *   TL: their function). The breadcrumb moves back up; a breakdown row moves down.
+ * - Productivity: one table per function with its Productivity Score. Performance:
+ *   EXPA and SONA numbers, with unique people from EXPA when it can be asked.
+ * - Picking a metric's name shows its breakdown (one level down) and its chart below.
+ *
+ * `today` is a prop so tests can fix the date the presets end on.
  */
-export function DataPage() {
+export function DataPage({ today = dayjs() }: { today?: Dayjs }) {
+  const api = useApi()
   const { me } = useAuth()
   const { reference } = useReferenceData()
-  const [scope, setScope] = useState<Scope>('team')
-  const [lcId, setLcId] = useState(ALL_LCS)
-  const [startDate, setStartDate] = useState<Dayjs | null>(dayjs().subtract(30, 'day'))
-  const [endDate, setEndDate] = useState<Dayjs | null>(dayjs())
   const [reportOpen, setReportOpen] = useState(false)
+
+  const termLevel = useMemo(() => {
+    if (!me) return 'lc' as const
+    return actingPosition(actorFromMe(me, today.format(ISO)))?.level === 'mc' ? ('mc' as const) : ('lc' as const)
+  }, [me, today])
+  const [preset, setPreset] = useState<PresetChoice>('month')
+  const [range, setRange] = useState(() => presetRange('month', today, [], 'lc'))
+  const [view, setView] = useState<GvaView>({})
+  const [selectedMetric, setSelectedMetric] = useState<string | null>(null)
+
+  const start = range.start.format(ISO)
+  const end = range.end.format(ISO)
+  const viewKey = JSON.stringify(view)
+  const requestKey = `${viewKey}|${start}|${end}`
+
+  // Each answer is stored with the request it answers. While a new request is out, the
+  // last report stays on screen; an error only shows if it belongs to the current request.
+  const [loaded, setLoaded] = useState<{ key: string; report?: GvaReport; error?: string } | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    api.getGva(JSON.parse(viewKey) as GvaView, start, end).then(
+      (result) => {
+        if (cancelled) return
+        setLoaded({ key: requestKey, report: result })
+        setSelectedMetric((current) => {
+          const keys = [...result.productivity.flatMap((g) => g.lines), ...result.performance].map((l) => l.metricKey)
+          return current && keys.includes(current) ? current : (keys[0] ?? null)
+        })
+      },
+      (error: unknown) => {
+        if (cancelled) return
+        const message = error instanceof Error ? error.message : 'Something went wrong.'
+        setLoaded((current) => ({ key: requestKey, report: current?.report, error: message }))
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, viewKey, start, end, requestKey])
+  const failed = loaded?.key === requestKey ? (loaded.error ?? null) : null
+  // A failed request hides the old numbers: they'd sit next to dates they don't match.
+  const report = failed ? null : (loaded?.report ?? null)
+  // The numbers on screen are for an older request while a new one is out.
+  const updating = report !== null && loaded?.key !== requestKey
+
+  // Unique people come live from EXPA, so they load separately and never hold up the tables.
+  const needsPeople = Boolean(report && report.performance.length > 0)
+  const rangeKey = `${start}|${end}`
+  const [peopleAnswer, setPeopleAnswer] = useState<{ key: string; people: ExchangePeople | null } | null>(null)
+  useEffect(() => {
+    if (!needsPeople) return
+    let cancelled = false
+    api.getExchangePeople(start, end).then(
+      (result) => {
+        if (!cancelled) setPeopleAnswer({ key: rangeKey, people: result })
+      },
+      () => {
+        if (!cancelled) setPeopleAnswer({ key: rangeKey, people: null })
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, needsPeople, start, end, rangeKey])
+  const peopleCurrent = peopleAnswer?.key === rangeKey ? peopleAnswer : null
+  const people = peopleCurrent?.people ?? null
+  const peopleUnavailable = peopleCurrent !== null && peopleCurrent.people === null
+
+  // The selected metric's breakdown and chart, for the view actually shown.
+  const shownViewKey = report ? JSON.stringify(viewOf(report.target)) : null
+  const detailKey = `${shownViewKey}|${selectedMetric}|${start}|${end}`
+  const [detail, setDetail] = useState<{ key: string; breakdown: GvaBreakdown; series: GvaSeries } | null>(null)
+  useEffect(() => {
+    if (!shownViewKey || !selectedMetric) return
+    let cancelled = false
+    const shown = JSON.parse(shownViewKey) as GvaView
+    Promise.all([
+      api.getGvaBreakdown(shown, selectedMetric, start, end),
+      api.getGvaSeries(shown, selectedMetric, start, end),
+    ]).then(
+      ([breakdown, series]) => {
+        if (!cancelled) setDetail({ key: detailKey, breakdown, series })
+      },
+      () => {
+        // The tables above still stand; the detail section just stays empty.
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, shownViewKey, selectedMetric, start, end, detailKey])
+  const currentDetail = detail?.key === detailKey ? detail : null
 
   if (!me) return null
 
-  const scopeOptions = availableDataScopes(me.permissions)
-  // The route guard requires at least 'team' scope to reach this page, so scopeOptions
-  // is never empty here in practice; `?? 'team'` only satisfies the array-index type.
-  const activeScope = scopeOptions.includes(scope) ? scope : (scopeOptions[0] ?? 'team')
-  // MC-wide viewers may narrow an LC-level summary to one LC (spec §12 #15 is still open
-  // on who else may do this).
-  const canPickLc = widestScope(me.permissions, 'analytics_report', 'view') === 'all'
-  const showLcPicker = canPickLc && activeScope === 'lc' && reference
+  /** The view currently shown, so a new range keeps it rather than going back to the default. */
+  const shownView = report ? viewOf(report.target) : view
+
+  const choosePreset = (next: PresetChoice) => {
+    setPreset(next)
+    if (next === 'custom') return
+    setView(shownView)
+    setRange(presetRange(next, today, reference?.terms ?? [], termLevel))
+  }
+  const chooseDate = (which: 'start' | 'end', value: Dayjs | null) => {
+    if (!value || !value.isValid()) return
+    setPreset('custom')
+    setView(shownView)
+    setRange((current) => ({ ...current, [which]: value }))
+  }
 
   return (
     <Stack spacing={3}>
@@ -50,7 +171,7 @@ export function DataPage() {
           Data
         </Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '65ch' }}>
-          Summaries and graphs for your LC, function or team, over any date range.
+          Goal vs actual for your LC, function or team, over any date range.
         </Typography>
       </Box>
 
@@ -66,50 +187,97 @@ export function DataPage() {
 
       <Paper variant="outlined" sx={{ p: 3 }} component="section" aria-labelledby="data-filters-title">
         <Typography id="data-filters-title" variant="h2" component="h2" sx={{ mb: 2 }}>
-          Filters
+          Date range
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2, flexWrap: 'wrap', alignItems: { sm: 'center' } }}>
           <OptionToggleGroup
-            value={activeScope}
-            options={scopeOptions.map((s) => ({ value: s, label: SCOPE_LABELS[s] }))}
-            onChange={setScope}
-            ariaLabel="Summary level"
+            value={preset === 'custom' ? null : preset}
+            options={(Object.keys(PRESET_LABELS) as DataPreset[]).map((p) => ({ value: p, label: PRESET_LABELS[p] }))}
+            onChange={choosePreset}
+            ariaLabel="Date range"
           />
-          {showLcPicker && (
-            <TextField select label="LC" value={lcId} onChange={(e) => setLcId(e.target.value)} sx={{ minWidth: 180 }}>
-              <MenuItem value={ALL_LCS}>All LCs</MenuItem>
-              {reference!.lcs.filter((lc: Lc) => lc.type === 'lc').map((lc) => (
-                <MenuItem key={lc.id} value={lc.id}>
-                  {lc.name}
-                </MenuItem>
-              ))}
-            </TextField>
-          )}
-          <DatePicker label="Start date" format="DD/MM/YYYY" value={startDate} onChange={setStartDate} maxDate={endDate ?? undefined} />
-          <DatePicker label="End date" format="DD/MM/YYYY" value={endDate} onChange={setEndDate} minDate={startDate ?? undefined} />
+          <DatePicker
+            label="Start date"
+            format="DD/MM/YYYY"
+            value={range.start}
+            onChange={(v) => chooseDate('start', v)}
+            maxDate={range.end}
+          />
+          <DatePicker
+            label="End date"
+            format="DD/MM/YYYY"
+            value={range.end}
+            onChange={(v) => chooseDate('end', v)}
+            minDate={range.start}
+          />
         </Stack>
       </Paper>
 
-      <Paper variant="outlined" sx={{ p: 3 }} component="section" aria-labelledby="data-summary-title">
-        <Typography id="data-summary-title" variant="h2" component="h2" sx={{ mb: 2 }}>
-          Summary
+      {failed && (
+        <Typography role="alert">Couldn't load the numbers: {failed}</Typography>
+      )}
+      {!report && !failed && <Typography role="status">Loading the numbers…</Typography>}
+      {updating && (
+        <Typography role="status" color="text.secondary">
+          Updating the numbers for the new dates…
         </Typography>
-        <EmptyDataTable label="Summary" columns={[GROUP_LABEL[activeScope], 'Value']} />
-        <Typography color="text.secondary" sx={{ mt: 1, maxWidth: '65ch' }}>
-          Rolled up by {GROUP_LABEL[activeScope].toLowerCase()}, computed from records at request time — never a stored
-          total (spec §6). Waiting on the KPI catalog (spec §4.3).
-        </Typography>
-      </Paper>
+      )}
 
-      <Paper variant="outlined" sx={{ p: 3 }} component="section" aria-labelledby="data-graph-title">
-        <Typography id="data-graph-title" variant="h2" component="h2">
-          Graph
-        </Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-          {SCOPE_LABELS[activeScope]}, over the chosen date range.
-        </Typography>
-        <EmptyChartState />
-      </Paper>
+      {report && (
+        <Stack spacing={3} aria-busy={updating}>
+          <DataBreadcrumb path={report.path} onOpen={(target) => setView(viewOf(target))} />
+
+          <Paper variant="outlined" sx={{ p: 3 }} component="section" aria-labelledby="data-productivity-title">
+            <Typography id="data-productivity-title" variant="h2" component="h2" sx={{ mb: 2 }}>
+              Productivity, {report.target.label}
+            </Typography>
+            {report.productivity.length === 0 ? (
+              <Typography color="text.secondary">No tracked numbers for this view.</Typography>
+            ) : (
+              <Stack spacing={3}>
+                {report.productivity.map((group) => (
+                  <GvaTable
+                    key={group.functionId}
+                    group={group}
+                    selectedMetric={selectedMetric}
+                    onSelectMetric={setSelectedMetric}
+                  />
+                ))}
+              </Stack>
+            )}
+          </Paper>
+
+          {report.performance.length > 0 && (
+            <Paper variant="outlined" sx={{ p: 3 }} component="section" aria-labelledby="data-performance-title">
+              <Typography id="data-performance-title" variant="h2" component="h2" sx={{ mb: 2 }}>
+                Performance
+              </Typography>
+              <PerformanceTable
+                lines={report.performance}
+                conversions={report.conversions}
+                lastSyncedAt={report.lastSyncedAt}
+                people={people}
+                peopleUnavailable={peopleUnavailable}
+                target={report.target}
+                selectedMetric={selectedMetric}
+                onSelectMetric={setSelectedMetric}
+              />
+            </Paper>
+          )}
+
+          {currentDetail && (
+            <Paper variant="outlined" sx={{ p: 3 }} component="section" aria-labelledby="data-detail-title">
+              <Typography id="data-detail-title" variant="h2" component="h2" sx={{ mb: 2 }}>
+                {currentDetail.breakdown.metric.label}
+              </Typography>
+              <Stack spacing={3}>
+                <BreakdownTable breakdown={currentDetail.breakdown} onOpen={(target) => setView(viewOf(target))} />
+                <MetricChart metric={currentDetail.breakdown.metric} series={currentDetail.series} />
+              </Stack>
+            </Paper>
+          )}
+        </Stack>
+      )}
     </Stack>
   )
 }

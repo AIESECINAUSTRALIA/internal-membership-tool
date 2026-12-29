@@ -731,3 +731,64 @@ describe('tracking and goals', () => {
     expect(row).toMatchObject({ id: '14', ended: true, endDate: '2026-11-30' })
   })
 })
+
+describe('Data page (MVP step 5)', () => {
+  const call = (n = 0) => fetchSpy.mock.calls[n] as [string, RequestInit]
+  const target = { level: 'team', lcId: null, functionId: null, teamId: 3, membershipId: null, label: 'T2' }
+  const line = {
+    metricKey: 'initial_contact', label: 'Initial Contact', unit: 'count', aggregation: 'sum',
+    lowerIsBetter: false, goal: 20, actual: 11, gva: 0.55, gap: -9,
+  }
+
+  it('getGva sends only the ids that are set and maps ids to strings', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse({
+        start: '2026-11-01', end: '2026-11-30', target, path: [target],
+        productivity: [{ functionId: 5, functionKey: 'ogv', label: 'oGV', score: 0.55, lines: [line] }],
+        performance: [], conversions: [], lastSyncedAt: null,
+      }),
+    )
+    const report = await makeApi().getGva({ level: 'team', teamId: '3' }, '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(`${BASE}/api/v1/analytics/gva?start=2026-11-01&end=2026-11-30&level=team&teamId=3`)
+    expect(report.target).toEqual({ ...target, teamId: '3' })
+    expect(report.productivity[0].functionId).toBe('5')
+  })
+
+  it('getGva with no level asks for the default view', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ target, path: [], productivity: [], performance: [], conversions: [] }))
+    await makeApi().getGva({}, '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(`${BASE}/api/v1/analytics/gva?start=2026-11-01&end=2026-11-30`)
+  })
+
+  it('getGvaBreakdown maps row targets, keeping null for rows you cannot open', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse({
+        level: 'member', metric: line,
+        rows: [
+          { target: { ...target, level: 'member', teamId: null, membershipId: 9 }, label: 'Ana', headcount: 1, goal: 2, actual: 1, gva: 0.5, gap: -1 },
+          { target: null, label: 'Not in a team', headcount: 1, goal: null, actual: 0, gva: null, gap: null },
+        ],
+      }),
+    )
+    const result = await makeApi().getGvaBreakdown({ level: 'team', teamId: '3' }, 'initial_contact', '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(
+      `${BASE}/api/v1/analytics/breakdown?start=2026-11-01&end=2026-11-30&level=team&teamId=3&metric=initial_contact`,
+    )
+    expect(result.rows[0].target?.membershipId).toBe('9')
+    expect(result.rows[1].target).toBeNull()
+  })
+
+  it('getGvaSeries asks for one metric', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ grain: 'week', points: [] }))
+    await makeApi().getGvaSeries({ level: 'lc', lcId: '1' }, 'initial_contact', '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(
+      `${BASE}/api/v1/analytics/series?start=2026-11-01&end=2026-11-30&level=lc&lcId=1&metric=initial_contact`,
+    )
+  })
+
+  it('getExchangePeople throws an HttpError with status 503 when EXPA is unavailable', async () => {
+    fetchSpy.mockReturnValueOnce(errorResponse(503, '{"detail":"Unique people aren\'t available right now: x"}'))
+    await expect(makeApi().getExchangePeople('2026-11-01', '2026-11-30')).rejects.toMatchObject({ status: 503 })
+    expect(call()[0]).toBe(`${BASE}/api/v1/exchange/people?start=2026-11-01&end=2026-11-30`)
+  })
+})

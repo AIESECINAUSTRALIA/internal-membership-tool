@@ -606,6 +606,16 @@ became `SUM`, which is what every rollup did before. The stored records never ch
 switching a KPI's aggregation only changes how they're combined when shown. It isn't
 editable in the Admin console yet (post-demo); the metric seed (task 1.6) sets it.
 
+### `attribute.lower_is_better`: when a smaller number is better
+
+Added in migration `0010` (MVP step 5). True for the EXPA process times
+(`expa_<product>_pt_*`) and the broken counts (`expa_<product>_approval_broken`,
+`…_realisation_broken`); false for everything else. GvA is still Actual ÷ Goal, as in
+the old sheet; the Data page leaves these metrics out of the Productivity Score (`docs/data-page.md`, which also explains how goals and
+actuals are combined for any date range and level). Seeded,
+like `aggregation`, and not editable in the Admin console yet. The migration flags the
+metrics an existing database already has, because the seed only inserts.
+
 ### `function_metric`: which functions use a KPI
 
 Added in migration `0002` (MVP task 1.2). One row per (function, KPI) pair; primary

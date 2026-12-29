@@ -741,6 +741,14 @@ export interface Api {
   getGoals(target: GoalTarget, start?: IsoDate, end?: IsoDate): Promise<GoalSheet>
   saveGoals(target: GoalTarget, changes: GoalChange[], weekChanges?: WeekGoalChange[]): Promise<ActionResult>
 
+  // Data page: goal vs actual (MVP step 5, docs/data-page.md). An empty view means
+  // "my default view" (MC: Australia, LCP: their LC, LCVP/TL: their function).
+  getGva(view: GvaView, start: IsoDate, end: IsoDate): Promise<GvaReport>
+  getGvaBreakdown(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaBreakdown>
+  getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaSeries>
+  /** Unique people per product and stage, asked from EXPA live; rejects (503) when EXPA can't answer. */
+  getExchangePeople(start: IsoDate, end: IsoDate): Promise<ExchangePeople>
+
   // Admin console: LCs (§2A.2, §1.5). Each change needs `manage` on `lc`.
   /** Every LC including inactive ones; `getReferenceData()` lists active LCs only. */
   listLcsAdmin(): Promise<Lc[]>
@@ -790,4 +798,121 @@ export interface Api {
   listAttributes(): Promise<CatalogAttribute[]>
   createAttribute(input: CreateAttributeInput): Promise<ActionResult>
   updateAttribute(attributeId: string, changes: UpdateAttributeInput): Promise<ActionResult>
+}
+
+// ---------------------------------------------------------------------------
+// Data page: goal vs actual (MVP step 5, docs/data-page.md)
+// ---------------------------------------------------------------------------
+
+/** A level on the Data page. `no_team` is only a breakdown row ("Not in a team"). */
+export type GvaLevel = 'australia' | 'lc' | 'function' | 'team' | 'no_team' | 'member'
+
+/** Which view to open: a level and the ids it needs. Empty = the person's default view. */
+export interface GvaView {
+  level?: Exclude<GvaLevel, 'no_team'>
+  lcId?: string
+  functionId?: string
+  teamId?: string
+  membershipId?: string
+}
+
+/** A view (or a breakdown row you can open), with its name. */
+export interface GvaTarget {
+  level: GvaLevel
+  lcId: string | null
+  functionId: string | null
+  teamId: string | null
+  membershipId: string | null
+  label: string
+}
+
+/** One metric's goal vs actual. `gva` is a ratio (1.3 = 130%); null shows as "–". */
+export interface GvaLine {
+  metricKey: string
+  label: string
+  unit: string | null
+  aggregation: 'sum' | 'average' | 'latest'
+  lowerIsBetter: boolean
+  goal: number | null
+  actual: number | null
+  gva: number | null
+  gap: number | null
+}
+
+/** One function's productivity table. `score` is the Productivity Score (a ratio). */
+export interface GvaGroup {
+  functionId: string
+  functionKey: string
+  label: string
+  score: number | null
+  lines: GvaLine[]
+}
+
+export interface GvaConversion {
+  product: string
+  fromStage: string
+  toStage: string
+  rate: number | null
+}
+
+export interface GvaReport {
+  start: IsoDate
+  end: IsoDate
+  target: GvaTarget
+  /** The breadcrumb, outermost first, ending with `target`. */
+  path: GvaTarget[]
+  productivity: GvaGroup[]
+  performance: GvaLine[]
+  conversions: GvaConversion[]
+  /** When EXPA numbers were last synced; null if never. */
+  lastSyncedAt: string | null
+}
+
+export interface GvaBreakdownRow {
+  /** null for a row that can't be opened ("Not in a team"). */
+  target: GvaTarget | null
+  label: string
+  headcount: number
+  goal: number | null
+  actual: number | null
+  gva: number | null
+  gap: number | null
+}
+
+export interface GvaBreakdown {
+  level: 'lc' | 'function' | 'team' | 'member' | 'none'
+  metric: GvaLine
+  rows: GvaBreakdownRow[]
+}
+
+export interface GvaPoint {
+  start: IsoDate
+  end: IsoDate
+  actual: number | null
+  goal: number | null
+}
+
+export interface GvaSeries {
+  grain: 'week' | 'month'
+  points: GvaPoint[]
+}
+
+export interface ExchangePeopleCell {
+  product: string
+  stage: string
+  people: number
+}
+
+export interface ExchangePeopleOffice {
+  lcId: string
+  name: string
+  isAustralia: boolean
+  people: ExchangePeopleCell[]
+}
+
+export interface ExchangePeople {
+  start: IsoDate
+  end: IsoDate
+  fetchedAt: string
+  offices: ExchangePeopleOffice[]
 }

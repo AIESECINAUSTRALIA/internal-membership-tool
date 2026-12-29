@@ -425,3 +425,16 @@ def test_exchange_metric_labels_are_unique() -> None:
 
     assert len(labels) == len(set(labels))
     assert BY_KEY["expa_ogta_pt_open_app"].label == "oGTa Process Time Open→App"
+
+
+def test_lower_is_better_marks_process_times_and_broken_counts(seeded: Session) -> None:
+    """Process times and broken counts are better when lower (Data page, S2)."""
+    metrics = seeded.execute(select(Attribute)).scalars().all()
+    flagged = {a.key for a in metrics if a.lower_is_better}
+    for product in ("ogv", "ogta", "ogte", "ogx"):
+        assert f"expa_{product}_pt_open_app" in flagged
+        assert f"expa_{product}_approval_broken" in flagged
+        assert f"expa_{product}_realisation_broken" in flagged
+    assert "expa_ogv_applied" not in flagged
+    assert "initial_contact" not in flagged
+    assert len(flagged) == 4 * (3 + 2)

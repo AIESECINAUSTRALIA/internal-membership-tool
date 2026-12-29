@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    analytics,
     attributes,
     auth,
     dev_auth,
@@ -34,3 +35,4 @@ api_router.include_router(memberships.router)
 api_router.include_router(tracking.router)
 api_router.include_router(goals.router)
 api_router.include_router(exchange.router)
+api_router.include_router(analytics.router)

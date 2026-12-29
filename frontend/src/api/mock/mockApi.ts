@@ -84,6 +84,14 @@ import type {
 } from '../types'
 import { shortLabel } from '../../lib/labels'
 import { definitionProblem, KEY_PATTERN } from './attributeRules'
+import {
+  mockExchangePeople,
+  mockGvaBreakdown,
+  mockGvaReport,
+  mockGvaSeries,
+  type MockViewer,
+  type MockWorld,
+} from './mockAnalytics'
 import { createMockTracking } from './mockTracking'
 import {
   ATTRIBUTES,
@@ -360,6 +368,37 @@ export function createMockApi(options: MockApiOptions = {}): Api {
     if (!sessionPersonId) throw new Error('Not signed in')
     const me = buildMe(sessionPersonId)
     return { me, actor: actorFromMe(me, today()) }
+  }
+
+  /** The organisation as the Data page mock sees it (memberships active today). */
+  function analyticsWorld(): MockWorld {
+    const names = new Map(db.people.map((p) => [p.id, `${p.firstName} ${p.lastName}`.trim()]))
+    return {
+      lcs,
+      functions: functions.map((f) => ({ key: f.key, label: f.label })),
+      teams: TEAMS,
+      members: db.memberships
+        .filter((m) => isActive(m, today()))
+        .map((m) => ({
+          membershipId: m.id,
+          name: names.get(m.personId) ?? '',
+          lcId: m.lcId,
+          functionKey: m.functionKey,
+          teamId: m.teamId,
+        })),
+    }
+  }
+
+  /** The signed-in person's widest Data page scope and where their acting role sits. */
+  function analyticsViewer(): MockViewer {
+    const { me, actor } = requireActor()
+    const acting = actingMembership(actor)
+    return {
+      scope: widestScope(me.permissions, 'analytics_report', 'view'),
+      lcId: acting?.lc.id ?? null,
+      functionKey: acting?.function?.key ?? null,
+      teamId: acting?.team?.id ?? null,
+    }
   }
 
   const targetOf = (m: DbMembership): TargetRole => ({
@@ -825,6 +864,29 @@ export function createMockApi(options: MockApiOptions = {}): Api {
       }
       m.teamId = team.id
       return { status: 'ok' }
+    },
+
+    // ---- Data page (MVP step 5): made-up numbers, see mockAnalytics.ts --------------
+
+    async getGva(view, start, end) {
+      await wait()
+      return mockGvaReport(analyticsWorld(), analyticsViewer(), view, start, end)
+    },
+
+    async getGvaBreakdown(view, metricKey, start, end) {
+      await wait()
+      return mockGvaBreakdown(analyticsWorld(), analyticsViewer(), view, metricKey, start, end)
+    },
+
+    async getGvaSeries(view, metricKey, start, end) {
+      await wait()
+      return mockGvaSeries(analyticsWorld(), analyticsViewer(), view, metricKey, start, end)
+    },
+
+    async getExchangePeople(start, end) {
+      await wait()
+      requireActor()
+      return mockExchangePeople(analyticsWorld(), start, end)
     },
 
     async getHomeChart(): Promise<HomeChart> {

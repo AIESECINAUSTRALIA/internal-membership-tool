@@ -237,7 +237,7 @@ These are flagged on purpose, not forgotten:
 - A server-side search for "people I can track" (replaces the D15 approximation).
 - Making the D3 window an admin setting.
 - **"Set below: N"** in the goal editor: the total of goals already set one level down. It
-  comes after step 5.1 and reuses that step's level calculation, which avoids counting team
-  members twice.
+  comes after step 5.1 and reuses that step's level calculation (`monthly_goals`,
+  `docs/data-page.md`), which avoids counting team members twice.
 - In Set goals, choosing which of a person's roles to set goals for. Today it uses their
   first trackable role.

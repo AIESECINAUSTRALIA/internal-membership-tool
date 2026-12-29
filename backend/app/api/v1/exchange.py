@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentActor, get_current_actor, get_db
+from app.api.v1.ranges import check_range
 from app.config import get_settings
 from app.models.org import LC, LCType
 from app.repositories import exchange as repo
@@ -39,9 +40,6 @@ from app.services.exchange_people import PeopleCache, people_by_office
 from app.services.expa_analytics import PRODUCTS, STAGES, ExpaAnalyticsClient, ExpaAnalyticsError
 
 router = APIRouter(prefix="/exchange", tags=["exchange"])
-
-# A year (plus a leap day): longer ranges are what reports are for, not this view.
-MAX_RANGE_DAYS = 366
 
 
 def _visible_lcs(db: Session, actor: CurrentActor) -> list[LC]:
@@ -60,13 +58,6 @@ def _visible_lcs(db: Session, actor: CurrentActor) -> list[LC]:
     return [own, *lcs]
 
 
-def _check_range(start: date, end: date) -> None:
-    if end < start:
-        raise HTTPException(status_code=422, detail="The range ends before it starts.")
-    if (end - start).days + 1 > MAX_RANGE_DAYS:
-        raise HTTPException(status_code=422, detail="Pick a range of at most a year.")
-
-
 @router.get("/summary", response_model=ExchangeSummaryOut)
 def get_exchange_summary(
     start: date = Query(description="First day, YYYY-MM-DD"),
@@ -75,7 +66,7 @@ def get_exchange_summary(
     db: Session = Depends(get_db),
 ) -> ExchangeSummaryOut:
     """The synced EXPA numbers for `[start, end]`, scoped to the viewer."""
-    _check_range(start, end)
+    check_range(start, end)
 
     lcs = _visible_lcs(db, actor)
     offices = [
@@ -138,7 +129,7 @@ def get_exchange_people(
     client: ExpaAnalyticsClient | None = Depends(get_expa_client),
 ) -> ExchangePeopleOut:
     """Unique people per product and stage for exactly `[start, end]`, scoped to the viewer."""
-    _check_range(start, end)
+    check_range(start, end)
     # Everything needed from the database, as plain values, before EXPA is asked (below).
     offices = [
         (lc.id, lc.name, lc.short_code, lc.type == LCType.MC, lc.expa_office_id)

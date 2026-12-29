@@ -34,6 +34,8 @@
  *   GET /api/v1/tracking/mine → listMyTrackingMemberships
  *   GET /api/v1/tracking/teams, GET/PUT …/teams/:id → listTrackableTeams, getTeamWeek, saveTeamWeek
  *   GET /api/v1/goals/targets, GET/PUT /api/v1/goals → getGoalTargets, getGoals, saveGoals
+ *   GET /api/v1/analytics/gva, …/breakdown, …/series → getGva, getGvaBreakdown, getGvaSeries
+ *   GET /api/v1/exchange/people            → getExchangePeople
  */
 
 import type {
@@ -69,6 +71,12 @@ import type {
   TrackableTeam,
   TrackingCellChange,
   TrackingGrid,
+  ExchangePeople,
+  GvaBreakdown,
+  GvaReport,
+  GvaSeries,
+  GvaTarget,
+  GvaView,
 } from '../types'
 
 // ---------------------------------------------------------------------------
@@ -227,6 +235,40 @@ function toActionResult(result: { status?: string; message?: string }): ActionRe
 }
 
 /** A goal target as query parameters: the level, its LC and the one id it needs. */
+/** The Data page's query: the range, then only the view's ids that are set. */
+function gvaParams(view: GvaView, start: IsoDate, end: IsoDate, metricKey?: string): string {
+  const params = new URLSearchParams({ start, end })
+  for (const key of ['level', 'lcId', 'functionId', 'teamId', 'membershipId'] as const) {
+    const value = view[key]
+    if (value) params.set(key, value)
+  }
+  if (metricKey) params.set('metric', metricKey)
+  return params.toString()
+}
+
+/** A Data page target as the backend sends it: numeric ids. */
+interface WireTarget {
+  level: GvaTarget['level']
+  lcId: number | null
+  functionId: number | null
+  teamId: number | null
+  membershipId: number | null
+  label: string
+}
+
+/** A Data page target with the backend's numeric ids turned into the frontend's strings. */
+function gvaTarget(target: WireTarget): GvaTarget {
+  const id = (value: number | null) => (value === null ? null : String(value))
+  return {
+    level: target.level,
+    lcId: id(target.lcId),
+    functionId: id(target.functionId),
+    teamId: id(target.teamId),
+    membershipId: id(target.membershipId),
+    label: target.label,
+  }
+}
+
 function goalTargetParams(target: GoalTarget): Record<string, string> {
   const params: Record<string, string> = { level: target.level, lcId: target.lcId }
   if (target.level === 'function') params.functionId = target.functionId
@@ -519,6 +561,41 @@ export function createHttpApi(options: HttpApiOptions): Api {
         http.put<{ status: string; message?: string }>('/api/v1/goals', { target: body, changes, weekChanges }),
       )
       return toActionResult(result)
+    },
+
+    async getGva(view: GvaView, start: IsoDate, end: IsoDate): Promise<GvaReport> {
+      type Body = Omit<GvaReport, 'target' | 'path' | 'productivity'> & {
+        target: WireTarget
+        path: WireTarget[]
+        productivity: (Omit<GvaReport['productivity'][number], 'functionId'> & { functionId: number })[]
+      }
+      const body = await http.get<Body>(`/api/v1/analytics/gva?${gvaParams(view, start, end)}`)
+      return {
+        ...body,
+        target: gvaTarget(body.target),
+        path: body.path.map(gvaTarget),
+        productivity: body.productivity.map((group) => ({ ...group, functionId: String(group.functionId) })),
+      }
+    },
+
+    async getGvaBreakdown(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaBreakdown> {
+      type Body = Omit<GvaBreakdown, 'rows'> & {
+        rows: (Omit<GvaBreakdown['rows'][number], 'target'> & { target: WireTarget | null })[]
+      }
+      const body = await http.get<Body>(`/api/v1/analytics/breakdown?${gvaParams(view, start, end, metricKey)}`)
+      return { ...body, rows: body.rows.map((row) => ({ ...row, target: row.target ? gvaTarget(row.target) : null })) }
+    },
+
+    async getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaSeries> {
+      return http.get<GvaSeries>(`/api/v1/analytics/series?${gvaParams(view, start, end, metricKey)}`)
+    },
+
+    async getExchangePeople(start: IsoDate, end: IsoDate): Promise<ExchangePeople> {
+      type Body = Omit<ExchangePeople, 'offices'> & {
+        offices: (Omit<ExchangePeople['offices'][number], 'lcId'> & { lcId: number })[]
+      }
+      const body = await http.get<Body>(`/api/v1/exchange/people?${new URLSearchParams({ start, end })}`)
+      return { ...body, offices: body.offices.map((office) => ({ ...office, lcId: String(office.lcId) })) }
     },
 
     async getMyCustomFields(): Promise<CustomField[]> {

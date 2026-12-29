@@ -216,7 +216,7 @@ These are in the mock and the frontend, but **not in the spec or schema yet**:
 - **Future-dated memberships** don't appear on the Membership page (it lists current
   members only, §2A.5). A person added with a start date in the future shows up on that date.
 
-## Tracking, Data, Settings: scaffolds, not placeholders
+## Tracking, Data, Settings
 
 These three pages have their real layout and controls (spec §2A.6–§2A.8), wired to
 real mock data wherever the data already exists. What they do NOT have is the KPI
@@ -239,14 +239,31 @@ wording used everywhere else (spec §2A).
   `lib/cellNavigation.ts`. The tab bar hides when My tracking is the only tab. Weeks run Monday to Sunday (`lib/weeks.ts`, same labels as the backend). The
   mock (`api/mock/mockTracking.ts`) follows the backend's rules. Why it works this way:
   `docs/design/tracking-and-goals.md`.
-- **Data** (`pages/DataPage.tsx`): scope tabs (Team/Function/LC/Australia-wide) from
-  `availableDataScopes`, an LC picker for `all`-scope viewers, a start/end
-  `DatePicker` pair (§6), an empty summary table and an empty chart panel, and a
-  "Build a report" button that opens `NotBuiltYetDialog` (§2A.7's report generator,
-  kept separate from the official NAMs/SONA/MTR reports, §7). **Assumption**:
-  `availableDataScopes` offers every scope up to the widest grant, on the reasoning
-  that a wider grant already covers every narrower cut of the same data (spec §12
-  #18 is still open on the real report design).
+- **Data** (`pages/DataPage.tsx`): **built (MVP step 5)**, no longer a scaffold. Goal vs
+  actual for any date range, at any level the viewer may see; the rules (proration,
+  fall-through, who sees what) are in `docs/data-page.md` and live in the backend.
+  - The page opens on the viewer's default view (MC: Australia, LCP: their LC, LCVP or
+    TL: their function). `DataBreadcrumb` moves back up a level.
+  - Date range: three presets that end **today** (`lib/dataRanges.ts`: This month, This
+    term, Year to date) or a custom start/end `DatePicker` pair (§6).
+  - Productivity: one `GvaTable` per function (Metric, Goal, Actual, GvA, GAP) with a
+    Productivity Score row. Performance: `PerformanceTable`, the EXPA numbers with
+    Total (APL) and People (PPL) columns (unique people, asked from EXPA live with
+    `getExchangePeople`; if EXPA can't answer, the page says "Unique people unavailable"
+    and carries on) and the conversion rates.
+  - GvA and the Productivity Score are plain percentages (`lib/gvaFormat.ts`), with no
+    status label or colour (Tech Lead, 2026-12-29). A missing count shows "–", a missing
+    average "No data"; never NaN.
+  - Picking a metric's name selects it (the first one is selected to begin with) and shows
+    `BreakdownTable` (one level down with headcount; a row's name opens that view, "Not in
+    a team" can't be opened) and `MetricChart` (`@mui/x-charts` `LineChart`: Actual solid
+    in the primary colour, Goal dashed grey, by week or by month, with an outlined "Show
+    as table" button).
+    Members' names may be shown here but are never exported.
+  - "Build a report" still opens `NotBuiltYetDialog` (§2A.7's report generator, kept
+    separate from the official NAMs/SONA/MTR reports, §7).
+  - In mock mode the numbers come from `api/mock/mockAnalytics.ts`: made up, but stable
+    for the same view and range, and every level can be opened.
 - **Settings** (`pages/SettingsPage.tsx`): the Functions block now reads the real
   function list from `getReferenceData()` and lists each one with its active state.
   Add, Rename and Deactivate all open `NotBuiltYetDialog` rather than doing

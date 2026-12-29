@@ -407,8 +407,8 @@ self-reporting for all functions in the demo), team grid.
 **Goal:** answer "how is my LC / function / team doing over this date range?" with
 tables and a chart, plus an Australia-wide view for MC.
 
-**Already built:** `DataPage.tsx` layout (scope toggle, LC selector, date pickers, empty
-table and chart), `rollup_by_function` rollup.
+**Built (step 5, 2026-12-29):** everything below except the report generator. The rules
+(proration, fall-through, who sees what) are in `docs/data-page.md`.
 
 **Demo behaviour** (modelled on the sheet's Productivity and Performance dashboards):
 - Custom date range (already in the UI) applies to everything. Presets: this month, this
@@ -425,9 +425,13 @@ table and chart), `rollup_by_function` rollup.
 - **Australia-wide:** MC only, the same query with the LC filter removed.
 - Person-level rows can be shown but never exported.
 
-**To build:** `POST /api/v1/analytics/gva` (scope, LC, date range, group-by) computed by
-query from `kpi_record`, `kpi_goal`, the EXPA sync table and SONA-linked values, with the
-scope filter in SQL. Then wire the table and chart.
+**Endpoints** (all `GET`, the view as query parameters: `start`, `end`, and optionally
+`level` with `lcId`, `functionId`, `teamId` or `membershipId`; no level = the viewer's
+default view):
+- `/api/v1/analytics/gva`: productivity tables, performance, conversion rates.
+- `/api/v1/analytics/breakdown?metric=`: one metric one level down, with headcount.
+- `/api/v1/analytics/series?metric=`: one metric by week (by month for monthly EXPA
+  numbers), against its goal.
 
 **Out (post-demo):** the report generator (graph builder) and NAMs / MTR. The
 "Report generator" button stays as the existing "not built yet" dialog.
@@ -947,25 +951,35 @@ EOIs are synced (monthly, from `conversion_v2`).
 
 ### Step 5: Data page (5 h)
 
-- [ ] **5.1 GvA query** (2.5 h)
-  - `app/repositories/analytics.py`: actuals per metric for a scope and range, combined by
-    `aggregation`, **splitting a week that crosses the range's or a month's edge by days**
-    (section 0A item 2). Goals for the range, prorated, **picked by the level rule in section 11**
-    (set at this level, else the sum one level down, else none). GvA, GAP and Productivity
-    Score. One
-    function serves productivity (`kpi_record`), EXPA (`expa_count`) and SONA-linked
-    values, so the page has one shape.
-  - `POST /api/v1/analytics/gva {lc_id|null, start, end, group_by}`. `lc_id = null` means
-    Australia-wide, MC only.
-  - Done when: tests check the sheet's formulas on a small hand-made example (GvA = A/G,
-    GAP = A − G, score = average GvA where G ≠ 0), and that an LC user can't read another LC.
-- [ ] **5.2 GvA tables** (1.5 h)
-  - `DataPage.tsx`: date range with presets, LC selector for MC, then a table per function
-    (metric, G, A, GvA, GAP) with the Productivity Score row, then the oGV performance
-    table with conversion %. GvA is coloured **and** shown as a number, never colour alone.
-- [ ] **5.3 Chart** (1 h)
-  - One metric's weekly actuals against its goal line, with the metric picked from the
-    table. Theme colours only.
+Done 2026-12-29 (not yet committed). How it works: `docs/data-page.md`. Decisions (Tech
+Lead, 2026-12-29):
+
+- **Breakdown at every level:** Australia → LCs → functions → teams (plus "Not in a
+  team") → members. A breakdown row opens that view; a breadcrumb moves back up.
+- **Lower is better:** `attribute.lower_is_better` (migration `0010`) marks process
+  times and broken exchanges, which are left out of the Productivity Score.
+- **Productivity Score:** tracked numbers only (EXPA numbers have GvA but no score).
+- **Goals fall through:** a level with no goal of its own uses the sum of the goals one
+  level down, then the level below that, month by month.
+- **LC view:** LC totals grouped by function.
+- Presets end today, so a mid-month GvA compares like with like.
+
+- [x] **5.1 GvA query**
+  - `app/core/gva.py` (the maths), `app/repositories/analytics.py` (goals, actuals, who
+    sees what, report, breakdown, series), `GET /api/v1/analytics/{gva,breakdown,series}`.
+  - Tests check the sheet's formulas on hand-made examples (GvA = A/G, GAP = A − G,
+    score = average GvA where G > 0), and that a person can't read a view outside their
+    grant (403 before 404).
+  - `make seed-demo` also makes up EXPA numbers, so a fresh database shows the
+    Performance section.
+- [x] **5.2 GvA tables**
+  - `DataPage.tsx`: presets and custom dates, a table per function with the Productivity
+    Score row, the performance table (Total (APL), People (PPL)) and conversion rates.
+    GvA and the score are plain percentages, no labels or colours (Tech Lead,
+    2026-12-29).
+- [x] **5.3 Breakdown and chart**
+  - Picking a metric shows it one level down and over time (`@mui/x-charts`): Actual solid,
+    Goal dashed, with a "Show as table" alternative. Theme colours only.
 
 ---
 

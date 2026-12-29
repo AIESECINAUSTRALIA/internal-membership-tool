@@ -208,3 +208,30 @@ def test_one_row_per_lc_week_product_and_stage(db_session: Session, lcs: tuple[L
     with pytest.raises(IntegrityError) as raised:
         db_session.flush()
     assert "uq_expa_count_lc_week_product_stage" in str(raised.value)
+
+
+def test_metric_values_maps_expa_sources(db_session: Session, lcs: tuple[LC, LC]) -> None:
+    """How the Data page reads EXPA numbers: every metric key gets a value from the summary."""
+    from app.repositories.exchange import metric_values, summary
+
+    lc, _ = lcs
+    week = date(2026, 11, 2)
+    rows = [
+        CountRow(lc.id, week, "GV", "applied", 5, 4),
+        CountRow(lc.id, week, "GTa", "applied", 2, 2),
+        CountRow(lc.id, week, "GTe", "applied", 1, 1),
+        CountRow(lc.id, week, ALL, "open", 7, None),
+    ]
+    replace_counts(db_session, {lc.id}, [week], rows, NOW)
+
+    office = summary(db_session, [lc], week, date(2026, 11, 8))[0]
+    values = metric_values(office)
+
+    assert set(values) == set(EXPA_METRIC_SOURCES)
+    assert values["expa_ogv_applied"] == 5
+    assert values["expa_ogx_applied"] == 8
+    assert values["expa_ogta_applied"] == 2
+    assert values["expa_ogv_open"] == 7
+    assert values["expa_eoi"] == 0
+    assert values["expa_ogv_approved"] == 0
+    assert values["expa_ogv_pt_open_app"] is None

@@ -402,3 +402,40 @@ describe('tracking (MVP step 3, same rules as the backend)', () => {
     expect(result.status).toBe('rejected')
   })
 })
+
+describe('Data page (MVP step 5)', () => {
+  it('the MC persona opens on Australia with productivity groups', async () => {
+    const api = await apiAs('mcvp')
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.target.level).toBe('australia')
+    expect(report.productivity.length).toBeGreaterThan(0)
+    expect(report.path.map((t) => t.label)).toEqual(['Australia'])
+  })
+
+  it('an LCVP opens on their function and can drill to a team', async () => {
+    const api = await apiAs('lcvp')
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.target.level).toBe('function')
+    const breakdown = await api.getGvaBreakdown({}, report.productivity[0].lines[0].metricKey, '2026-09-01', TODAY)
+    expect(breakdown.level).toBe('team')
+    const team = breakdown.rows.find((r) => r.target)!.target!
+    const teamReport = await api.getGva({ level: 'team', teamId: team.teamId! }, '2026-09-01', TODAY)
+    expect(teamReport.target.level).toBe('team')
+    expect(teamReport.performance).toEqual([])
+  })
+
+  it('has a lower-is-better line, a line with no goal, and a weekly series', async () => {
+    const api = await apiAs('lcp')
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.performance.some((l) => l.lowerIsBetter)).toBe(true)
+    expect(report.productivity.flatMap((g) => g.lines).some((l) => l.goal === null)).toBe(true)
+    const series = await api.getGvaSeries({}, 'initial_contact', '2026-09-01', TODAY)
+    expect(series.grain).toBe('week')
+    expect(series.points.length).toBeGreaterThan(1)
+  })
+
+  it('a member cannot open the Data page', async () => {
+    const api = await apiAs('member')
+    await expect(api.getGva({}, '2026-09-01', TODAY)).rejects.toThrow()
+  })
+})

@@ -109,10 +109,10 @@ describe('placeholder pages and the profile', () => {
     expect(await screen.findByRole('tab', { name: 'Track someone' })).toBeInTheDocument()
   })
 
-  it('shows the Data scaffold, with a Filters section and no Build a report dialog until asked', async () => {
+  it('shows the Data page, with a Date range section and no Build a report dialog until asked', async () => {
     await renderApp('lcp', '/data', true)
     expect(await screen.findByRole('heading', { name: 'Data' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Filters' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Date range' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Build a report' }))
     expect(await screen.findByRole('heading', { name: 'Build a report' })).toBeInTheDocument()

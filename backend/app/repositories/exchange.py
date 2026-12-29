@@ -283,6 +283,28 @@ def _covered(first: date, last: date, synced_at: datetime) -> tuple[date, date]:
     return first, max(first, min(last, synced_at.date()))
 
 
+def metric_values(office: OfficeSummary) -> dict[str, float | None]:
+    """One office's EXPA numbers as metric values, for every key in `EXPA_METRIC_SOURCES`.
+
+    This is how EXPA numbers reach the Data page's goal-vs-actual tables: a count adds up
+    its products at one stage (oGX reads all three), opens and sign-ups are one number for
+    every product, and a process time is EXPA's figure for that product (None when EXPA
+    had no data in the range).
+    """
+    values: dict[str, float | None] = {}
+    for key, source in EXPA_METRIC_SOURCES.items():
+        if isinstance(source, CountSource):
+            if source.stage == "open":
+                values[key] = office.opens
+            else:
+                values[key] = sum(office.funnel[(p, source.stage)] for p in source.products)
+        elif source.measure == "sign_ups":
+            values[key] = office.sign_ups
+        else:
+            values[key] = office.process_times[(source.product, source.measure)]
+    return values
+
+
 def last_synced_at(session: Session) -> datetime | None:
     """When EXPA numbers were last stored, or None if never."""
     return session.execute(select(func.max(ExpaCount.synced_at))).scalar_one_or_none()

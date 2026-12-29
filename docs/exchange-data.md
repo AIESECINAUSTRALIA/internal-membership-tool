@@ -193,6 +193,10 @@ listed separately: add the three products together, as the metric map does.
 
 ---
 
+**On the Data page** (step 5), the same summary feeds the goal-vs-actual tables:
+`app/repositories/exchange.py::metric_values` turns one office's summary into a value per
+`expa_*` metric, using the metric map above (`docs/data-page.md`).
+
 ## Unique people: `GET /api/v1/exchange/people?start=&end=`
 
 Every stage has two numbers: **applications** (APL: one person can have several) and

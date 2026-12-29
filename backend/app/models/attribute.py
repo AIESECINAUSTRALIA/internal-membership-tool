@@ -27,6 +27,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -136,6 +137,10 @@ class Attribute(Base):
         default=MetricAggregation.SUM,
         server_default=MetricAggregation.SUM.name,
     )
+    # KPIs only: true when a smaller number is better (process times, broken
+    # exchanges). The Data page flips its "on track" label for these and leaves them out
+    # of the Productivity Score (docs/data-page.md). Seeded, like `aggregation`.
+    lower_is_better: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Provenance only — which term this attribute/KPI started being tracked in.
     # An FK to `term` (not a free-text field) so it stays consistent with every
     # other term-scoping column in the schema; never used to gate reads/writes.
