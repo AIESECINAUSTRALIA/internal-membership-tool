@@ -36,10 +36,13 @@ import-goals: ## Load MC's LC goals from goals.local.csv (year=YYYY, args=--dry-
 	$(if $(year),,$(error Give the year: make import-goals year=2026))
 	$(DC) run --rm backend uv run python -m app.seeds.import_goals --year $(year) $(args)
 
+expa-sync: ## Copy EXPA's exchange numbers (counts only; args="--from YYYY-MM-DD --to YYYY-MM-DD --dry-run")
+	$(DC) run --rm backend uv run python -m app.services.expa_sync $(args)
+
 test: test-backend test-frontend ## Run all tests
 
-expa-explore: ## Print what EXPA returns (counts only; needs EXPA_ACCESS_TOKEN in .env)
-	$(DC) run --rm backend uv run python scripts/expa_explore.py
+expa-explore: ## Print what EXPA returns (counts only; needs EXPA_ACCESS_TOKEN in .env; args=--sync-probe)
+	$(DC) run --rm backend uv run python scripts/expa_explore.py $(args)
 
 test-backend: ## Backend tests
 	$(DC) run --rm backend uv run pytest
@@ -62,5 +65,5 @@ shell-backend: ## Shell into the backend container
 psql: ## psql into the database
 	$(DC) exec db sh -c 'psql -U $$POSTGRES_USER -d $$POSTGRES_DB'
 
-.PHONY: help bootstrap up down logs migrate migration seed seed-demo import-goals expa-explore test test-backend \
+.PHONY: help bootstrap up down logs migrate migration seed seed-demo import-goals expa-explore expa-sync test test-backend \
         test-frontend lint format shell-backend psql

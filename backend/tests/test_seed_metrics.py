@@ -22,6 +22,19 @@ from app.seeds.seed_metrics import HOME_DEFAULTS, METRICS, seed_metric_catalog
 from tests.helpers import make_kpi_attribute, make_lc
 
 MARKETING = {"bnm", "mac", "mkt", "events", "pm", "dm"}
+EXCHANGE = ("ogx", "ogv", "ogta", "ogte")
+# The funnel stages after opens, and the process times, each product has its own of.
+STAGES = (
+    "applied",
+    "accepted",
+    "approved",
+    "approval_broken",
+    "realised",
+    "realisation_broken",
+    "finished",
+    "completed",
+)
+PROCESS_TIMES = ("pt_open_app", "pt_app_acc", "pt_acc_apd")
 BY_KEY = {metric.key: metric for metric in METRICS}
 
 
@@ -210,7 +223,9 @@ def test_expa_owners(seeded: Session) -> None:
     opens = _metric(seeded, "expa_ogv_open")
     eoi = _metric(seeded, "expa_eoi")
 
-    assert metric_owners(seeded, opens.id) == {_fn(seeded, "ogx"), _fn(seeded, "ogv")}
+    # Opens are one number for all products (EXPA doesn't split them), so every
+    # exchange function owns them.
+    assert metric_owners(seeded, opens.id) == {_fn(seeded, key) for key in EXCHANGE}
     assert metric_owners(seeded, eoi.id) == {_fn(seeded, key) for key in MARKETING}
     assert metric_owners(seeded, _metric(seeded, "ec_sat").id) == set()
 
@@ -310,3 +325,103 @@ def test_placeholder_default_without_replacement_is_cleared(db_session: Session)
 
     assert not _metric(db_session, "ol_signups").active
     assert db_session.get(HomeChartDefault, od) is None
+
+
+# --- Exchange numbers per product (MVP step 4) ----------------------------------
+
+
+def _links(db: Session, key: str) -> dict[str, bool]:
+    """{function key: owner?} for every function linked to the metric."""
+    stmt = (
+        select(Function.key, FunctionMetric.owner)
+        .join(FunctionMetric, FunctionMetric.function_id == Function.id)
+        .join(Attribute, Attribute.id == FunctionMetric.attribute_id)
+        .where(Attribute.key == key)
+    )
+    return {function: owner for function, owner in db.execute(stmt).tuples()}
+
+
+@pytest.mark.parametrize("product", ["ogv", "ogta", "ogte", "ogx"])
+def test_each_exchange_function_has_its_own_funnel(seeded: Session, product: str) -> None:
+    """oGV, oGTa and oGTe see their own product; oGX (an LC with no oGT VPs) sees
+    all products combined. Each owns its numbers, so only it sets their goals."""
+    for suffix in STAGES + PROCESS_TIMES:
+        links = _links(seeded, f"expa_{product}_{suffix}")
+        assert links.get(product) is True, f"expa_{product}_{suffix}"
+        assert set(links) - MARKETING == {product}, f"expa_{product}_{suffix}"
+
+
+def test_ogx_no_longer_sees_the_gv_only_numbers(seeded: Session) -> None:
+    for suffix in STAGES + PROCESS_TIMES:
+        assert "ogx" not in _links(seeded, f"expa_ogv_{suffix}"), suffix
+
+
+def test_opens_and_eois_are_shared_by_every_exchange_function(seeded: Session) -> None:
+    opens = _links(seeded, "expa_ogv_open")
+    eois = _links(seeded, "expa_eoi")
+
+    assert {key for key in EXCHANGE if opens.get(key)} == set(EXCHANGE)
+    assert set(EXCHANGE) <= set(eois)
+    assert not any(eois[key] for key in EXCHANGE)  # marketing owns EOIs
+    assert _metric(seeded, "expa_ogv_open").label == "Opens"
+
+
+def test_new_process_times_are_averaged_days(seeded: Session) -> None:
+    for product in ("ogta", "ogte", "ogx"):
+        metric = _metric(seeded, f"expa_{product}_pt_app_acc")
+        assert metric.aggregation == MetricAggregation.AVERAGE
+        assert metric.unit == "days"
+        assert metric.category == "Process times"
+        assert not metric.active
+
+
+def test_migration_relinks_a_database_seeded_before_products_split(db_session: Session) -> None:
+    """Migration 0009 moves an existing database to the new links. The seed only
+    adds metrics, so it can't remove oGX from the GV-only numbers itself."""
+    import importlib
+
+    from sqlalchemy import text
+
+    migration = importlib.import_module("migrations.versions.0009_expa_exchange")
+    # The old catalog: GV numbers linked to and owned by oGX and oGV.
+    old = {
+        "expa_ogv_open": ("Opens (old label)", ("ogx", "ogv", "bnm")),
+        "expa_ogv_approved": ("oGV Approved", ("ogx", "ogv")),
+        "expa_ogv_pt_app_acc": ("Process Time App→Acc", ("ogx", "ogv")),
+        "expa_eoi": ("EOIs", ("bnm", "ogx", "ogv")),
+    }
+    for key, (label, functions) in old.items():
+        attribute = db_session.execute(
+            select(Attribute).where(Attribute.key == key)
+        ).scalar_one_or_none() or make_kpi_attribute(db_session, key=key, label=label)
+        set_metric_functions(
+            db_session,
+            attribute,
+            [_fn(db_session, f) for f in functions],
+            owner_ids=[_fn(db_session, f) for f in functions if f != "bnm"],
+        )
+    opens = _metric(db_session, "expa_ogv_open")
+    opens.label = "oGV Opens"
+    db_session.flush()
+
+    for statement in migration.RELINK_EXCHANGE:
+        db_session.execute(text(statement))
+    db_session.expire_all()
+
+    assert "ogx" not in _links(db_session, "expa_ogv_approved")
+    assert "ogx" not in _links(db_session, "expa_ogv_pt_app_acc")
+    assert _links(db_session, "expa_ogv_approved") == {"ogv": True}
+    opens_links = _links(db_session, "expa_ogv_open")
+    assert {key for key in EXCHANGE if opens_links.get(key)} == set(EXCHANGE)
+    assert {"ogta", "ogte"} <= set(_links(db_session, "expa_eoi"))
+    assert _metric(db_session, "expa_ogv_open").label == "Opens"
+    assert _metric(db_session, "expa_ogv_pt_app_acc").label == "oGV Process Time App→Acc"
+
+
+def test_exchange_metric_labels_are_unique() -> None:
+    """The Admin catalog lists every metric: four "Process Time Open→App" rows couldn't
+    be told apart."""
+    labels = [metric.label for metric in METRICS if metric.key.startswith("expa_")]
+
+    assert len(labels) == len(set(labels))
+    assert BY_KEY["expa_ogta_pt_open_app"].label == "oGTa Process Time Open→App"

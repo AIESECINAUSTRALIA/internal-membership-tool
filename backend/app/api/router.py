@@ -6,6 +6,7 @@ from app.api.v1 import (
     attributes,
     auth,
     dev_auth,
+    exchange,
     goals,
     home,
     lcs,
@@ -32,3 +33,4 @@ api_router.include_router(people.router)
 api_router.include_router(memberships.router)
 api_router.include_router(tracking.router)
 api_router.include_router(goals.router)
+api_router.include_router(exchange.router)

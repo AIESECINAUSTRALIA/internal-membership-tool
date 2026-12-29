@@ -1,0 +1,17 @@
+{
+  "analytics": {
+    "sign_up_count": {"applicants": {"value": 14}},
+    "applied_count": {"doc_count": 7, "applicants": {"value": 6}},
+    "matched_count": {"doc_count": 3, "applicants": {"value": 3}, "meta": {}},
+    "approved_count": {"doc_count": 2, "applicants": {"value": 2}, "meta": {}},
+    "realized_count": {"doc_count": 0, "applicants": {"value": 0}},
+    "finished_count": {"doc_count": 0, "applicants": {"value": 0}},
+    "completed_count": {"doc_count": 0, "applicants": {"value": 0}},
+    "sign_up_to_applied_time": 3.5,
+    "applied_to_matched_time": 0.0,
+    "matched_to_approved_time": 13.5,
+    "approved_to_realized_time": 0.0,
+    "realized_to_finished_time": 0.0,
+    "finished_to_completed_time": 0.0
+  }
+}

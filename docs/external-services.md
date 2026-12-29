@@ -79,6 +79,7 @@ and Vercel are being retired. Design:
   Each app's UID and secret are in Bitwarden. The secret is also in GCP Secret Manager.
 - **Approval:** apps are approved by the AIVP IM, which can take up to 14 days. EXPA staging
   logins are requested from `vpis@ai.aiesec.org`.
+- **What the APIs return** (found by calling them): `docs/expa-api.md`.
 - **Docs:** AIESEC developer guides at `aies.ec/developer-guides`. Don't commit copies of the
   decks to this repo.
 

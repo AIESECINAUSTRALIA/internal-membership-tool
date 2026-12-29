@@ -348,6 +348,21 @@ what to load: `docs/data-model.md`, "Importing MC's goals".
 4. Load it: `make import-goals year=2026`. Running it again after MC edits the sheet
    replaces that year's LC goals.
 
+## Syncing EXPA numbers
+
+`make expa-sync` copies each LC's exchange numbers (opens, applications, approvals…,
+sign-ups, process times) from EXPA into your database. They are aggregates with no
+personal data, so any database may hold them. It needs an EXPA dev token in `.env` as
+`EXPA_ACCESS_TOKEN` (never commit it or paste it anywhere).
+
+1. Try it first, saving nothing: `make expa-sync args=--dry-run`. It takes about 3
+   minutes for the default range (the previous and the current LC term).
+2. Save: `make expa-sync`. Re-running replaces, never duplicates.
+3. After `make migrate` brings in migration `0009`, run `make seed` once so oGX, oGTa and
+   oGTe get their EXPA metrics.
+
+Details, backfilling and what the numbers mean: `docs/exchange-data.md`.
+
 ## Using the real backend for Profile
 
 Profile's custom fields (`getMyCustomFields`, `updateMyCustomFields`) come from the real

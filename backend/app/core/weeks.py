@@ -72,3 +72,16 @@ def weeks_between(start: date, end: date) -> list[Week]:
         weeks.append(week)
         week = week.next()
     return weeks
+
+
+def days_in_range(start: date, end: date, range_start: date, range_end: date) -> int:
+    """How many days of the period `[start, end]` fall inside `[range_start, range_end]`
+    (all inclusive); 0 if they don't overlap.
+
+    Used to split a week (or month) that crosses a range's edge by days: Mon 28 Dec –
+    Sun 3 Jan has 4 days in December and 3 in January, so 4/7 of its count goes to a
+    December report.
+    """
+    first = max(start, range_start)
+    last = min(end, range_end)
+    return max((last - first).days + 1, 0)

@@ -763,6 +763,15 @@ through completes, process times, revenue and contracts. The metric catalog (tas
 them. Where two portfolios list the same number, only the owning role's goal counts
 (`function_metric.owner`, above).
 
+**Per product (MVP step 4, Tech Lead 2026-12-29).** EXPA splits its funnel by product, so
+oGV, oGTa and oGTe each have their own stage and process-time metrics
+(`expa_<function>_<stage>`), owned by that function, and oGX (an LC with no separate oGT
+VPs) has `expa_ogx_*`: all products combined. Opens (`expa_ogv_open`, relabelled
+"Opens"; the key predates the split) and EOIs are one number for all products, linked to
+every exchange function. Migration `0009` removed oGX's links to the GV-only metrics on
+existing databases; `make seed` adds the new ones. Which stored EXPA cells each reads:
+`docs/exchange-data.md`.
+
 ### Importing MC's goals (`make import-goals`, MVP task 1.8)
 
 MC sets every LC's monthly goals in a Google Sheet. `make import-goals year=2026`
@@ -804,6 +813,49 @@ git-ignored and kept out of images: it is real MC data) and saves **LC-level** g
   a `--year` outside 2000–2100, is refused.
 - One audit entry per import (`goal.import`), with counts per LC. The printed report
   has counts and labels only, never goal values.
+
+## EXPA's exchange numbers: `expa_count` and `expa_monthly`
+
+A copy of EXPA's outgoing exchange numbers, written by `make expa-sync` (migration
+`0009`, MVP step 4). **Counts and days only**, no personal data. How the sync works and
+which metric reads what: `docs/exchange-data.md`. What EXPA returns: `docs/expa-api.md`.
+
+### `expa_count`: the weekly funnel
+
+| Column | Meaning |
+|---|---|
+| `lc_id` | → `lc`. The MC's row holds EXPA's national total |
+| `week_start` | The week's Monday (CHECK `ck_expa_count_monday`) |
+| `product` | `GV`, `GTa`, `GTe`, or `ALL` for opens, which EXPA doesn't split (CHECK `ck_expa_count_product`) |
+| `stage` | `open`, `applied`, `accepted`, `approved`, `approval_broken`, `realised`, `realisation_broken`, `finished`, `completed` (CHECK `ck_expa_count_stage`) |
+| `applications` | EXPA's `doc_count`. What reports add up |
+| `people` | Unique people **in that week only**: never added across weeks. NULL for opens |
+| `synced_at` | When this row came from EXPA |
+
+Unique on (`lc_id`, `week_start`, `product`, `stage`); `applications` and `people` can't be
+negative (`ck_expa_count_not_negative`); index on `week_start`.
+
+### `expa_monthly`: sign-ups and process times
+
+| Column | Meaning |
+|---|---|
+| `lc_id`, `month` | The LC and the 1st of the month (CHECK `ck_expa_monthly_first_of_month`) |
+| `product` | `GV`, `GTa`, `GTe` or `ALL` (`ck_expa_monthly_product`) |
+| `measure` | `sign_ups` (EOIs, product `ALL` only), or a process time: `open_to_applied`, `applied_to_accepted`, `accepted_to_approved` (`ck_expa_monthly_measure`) |
+| `value` | Sign-ups, or days. NULL = EXPA had no data (it sends 0.0 for that) |
+| `synced_at` | When this row came from EXPA |
+
+Unique on (`lc_id`, `month`, `product`, `measure`).
+
+- **A sync replaces, never adds:** for each week and month it covers, every LC's rows are
+  deleted and written again, with 0 for cells EXPA didn't mention
+  (`app/repositories/exchange.py::replace_counts`, `replace_monthly`). All in one
+  transaction, after every EXPA call has succeeded.
+- **The metrics read these through one map**, `EXPA_METRIC_SOURCES`: oGV, oGTa and oGTe
+  metrics read their product; oGX metrics add up the three products (process times:
+  `ALL`); opens and EOIs are one shared number.
+- No cascades. No audit entry: a sync is nobody's action on personal data, and
+  `synced_at` records it.
 
 ## `home_chart_default`
 

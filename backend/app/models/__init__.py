@@ -8,6 +8,7 @@ tickets (`permission`) grow real models, import them here too.
 
 from app.models import (  # noqa: F401
     attribute,
+    exchange,
     kpi,
     membership,
     org,

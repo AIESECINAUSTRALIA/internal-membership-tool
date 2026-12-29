@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.core.weeks import Week, week_of, weeks_between
+from app.core.weeks import Week, days_in_range, week_of, weeks_between
 
 
 def test_week_of_a_wednesday() -> None:
@@ -68,3 +68,15 @@ def test_week_start_must_be_a_monday() -> None:
     """A `Week` built by hand from a non-Monday is a bug, not a week."""
     with pytest.raises(ValueError):
         Week(date(2026, 12, 9))
+
+
+# --- days_in_range: how much of a period falls in a range (MVP step 4) -------------
+
+
+def test_days_in_range_counts_the_overlap() -> None:
+    week = (date(2026, 12, 28), date(2027, 1, 3))  # Mon 28 Dec – Sun 3 Jan
+
+    assert days_in_range(*week, date(2026, 12, 1), date(2027, 1, 31)) == 7
+    assert days_in_range(*week, date(2026, 12, 1), date(2026, 12, 31)) == 4
+    assert days_in_range(*week, date(2027, 1, 1), date(2027, 1, 31)) == 3
+    assert days_in_range(*week, date(2027, 2, 1), date(2027, 2, 28)) == 0

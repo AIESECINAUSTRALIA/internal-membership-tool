@@ -195,8 +195,119 @@ def member_position_totals(client: httpx.Client, token: str) -> None:
     print("If these are non-zero, EXPA could later feed real memberships (post-demo idea).")
 
 
+def analytics(client: httpx.Client, token: str, params: dict[str, Any]) -> dict[str, Any] | None:
+    """One Analytics API call, unwrapped. None (with the status printed) if it failed.
+
+    Never prints the URL or the exception text: the token is a query parameter.
+    """
+    response = client.get(ANALYTICS_URL, params={"access_token": token, **params})
+    if response.status_code != 200:
+        print(f"  HTTP {response.status_code}")
+        return None
+    body = response.json()
+    data = body.get("response", body) if isinstance(body, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def sync_probe(client: httpx.Client, token: str, today: date) -> None:
+    """Questions the EXPA sync (MVP step 4) needs answered. Counts and key names only."""
+    monday = today - timedelta(days=today.weekday())
+    week_b = (monday - timedelta(days=7), monday - timedelta(days=1))
+    week_a = (week_b[0] - timedelta(days=7), week_b[0] - timedelta(days=1))
+    eight_weeks = (monday - timedelta(days=56), monday - timedelta(days=1))
+
+    def national(start: date, end: date) -> dict[str, Any] | None:
+        return analytics(
+            client,
+            token,
+            {
+                "start_date": start.isoformat(),
+                "end_date": end.isoformat(),
+                "performance_v3[office_id]": MC_AUSTRALIA_ID,
+            },
+        )
+
+    print(f"\n== A. Keys and national counts, {eight_weeks[0]} to {eight_weeks[1]} ==")
+    data = national(*eight_weeks)
+    if data is not None:
+        top = {k: v for k, v in data.items() if not k.isdigit()}
+        for key in sorted(top):
+            value = top[key]
+            if isinstance(value, dict):
+                apps, people = count(value)
+                extra = sorted(k for k in value if k not in ("doc_count", "applicants"))
+                print(
+                    f"  {key:<40} doc_count={apps:<6} applicants="
+                    f"{people if people is not None else '-':<6} other keys={extra}"
+                )
+            else:
+                print(f"  {key:<40} ({type(value).__name__})")
+        mu = data.get(str(MELBOURNE_UNI_ID))
+        if isinstance(mu, dict):
+            missing = sorted(set(top) - set(mu))
+            print(f"\n  MU block has {len(mu)} keys; national keys missing from it: {missing}")
+
+    print("\n== B. Is end_date inclusive? (national o_applied_7 and opens) ==")
+    totals = {}
+    for label, (start, end) in (
+        ("week A", week_a),
+        ("week B", week_b),
+        ("A+B as one call", (week_a[0], week_b[1])),
+    ):
+        data = national(start, end)
+        if data is None:
+            continue
+        applied = count(data.get("o_applied_7"))[0]
+        opens = {p: count(data.get(f"open_o_programme_{p}"))[0] for p in PRODUCTS}
+        totals[label] = applied
+        print(f"  {label:<16} {start}..{end}  o_applied_7={applied}  opens by product={opens}")
+    if len(totals) == 3:
+        same = totals["week A"] + totals["week B"] == totals["A+B as one call"]
+        print(f"  Two weeks add up to the 14-day call: {same}")
+
+    month_end = today.replace(day=1) - timedelta(days=1)
+    month_start = month_end.replace(day=1)
+    print(f"\n== C. conversion_v2 for MU, {month_start} to {month_end} ==")
+    for product_id, product in PRODUCTS.items():
+        data = analytics(
+            client,
+            token,
+            {
+                "start_date": month_start.isoformat(),
+                "end_date": month_end.isoformat(),
+                "conversion_v2[office_id]": MELBOURNE_UNI_ID,
+                "conversion_v2[status]": "sign_up",
+                "conversion_v2[type]": "person",
+                "programmes[]": product_id,
+            },
+        )
+        if data is None:
+            print(f"  {product}: no data")
+            continue
+        print(f"  {product}: top-level keys {sorted(data)}")
+        inner = data.get("analytics")
+        if isinstance(inner, dict):
+            for key in sorted(inner):
+                value = inner[key]
+                shown = (
+                    value
+                    if isinstance(value, (int, float)) or value is None
+                    else (
+                        f"<{type(value).__name__} keys={sorted(value)[:8]}>"
+                        if isinstance(value, dict)
+                        else f"<{type(value).__name__}>"
+                    )
+                )
+                print(f"    analytics.{key} = {shown}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--sync-probe",
+        action="store_true",
+        help="Only answer the EXPA sync's questions (MVP step 4), counts and keys only",
+    )
     parser.add_argument(
         "--start", type=date.fromisoformat, default=date.today() - timedelta(days=180)
     )
@@ -209,6 +320,14 @@ def main() -> int:
         return 1
 
     with httpx.Client(timeout=30) as client:
+        if args.sync_probe:
+            try:
+                sync_probe(client, token, args.end)
+            except (httpx.HTTPError, ValueError) as error:
+                # The exception's own text can hold the URL, and so the token.
+                print(f"EXPA call failed: {type(error).__name__}")
+                return 1
+            return 0
         try:
             check_token(client, token)
         except (httpx.HTTPError, RuntimeError) as error:

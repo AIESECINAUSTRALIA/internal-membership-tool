@@ -11,6 +11,7 @@ type and a safe default. Code imports `get_settings()` instead of calling
 from functools import lru_cache
 from urllib.parse import urlparse
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +34,14 @@ class Settings(BaseSettings):
     # means sign-in is not configured, and `/auth/login` answers 503.
     expa_client_id: str = ""
     expa_client_secret: str = ""
+
+    # An EXPA dev token for READING data (the exchange sync, `make expa-sync`). It sees
+    # exactly what its owner sees in EXPA. Deployed: from the shared MC EXPA account,
+    # never a personal one. SecretStr so it never shows up when settings are printed.
+    expa_access_token: SecretStr = SecretStr("")
+
+    # EXPA's Analytics API (not formally documented; see docs/expa-api.md, "Endpoints").
+    expa_analytics_url: str = "https://analytics.api.aiesec.org/v2/applications/analyze.json"
 
     # Public URL of the API as EXPA sees it. The OAuth callback URL is built from it
     # (`<APP_BASE_URL>/api/v1/auth/callback`), and must match the redirect URI

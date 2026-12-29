@@ -241,6 +241,9 @@ in the metrics template (D1) under "Questions".
 LC for a chosen date range: applied, accepted, approved, realised for GV, GTa, GTe.
 Aggregate counts only, nothing per person. Follows DEV-91.
 
+**Reference:** everything learnt about EXPA's APIs (keys, quirks, live findings) is in
+`docs/expa-api.md`.
+
 **Already built:** `backend/scripts/expa_explore.py` (`make expa-explore`), a read-only
 script that prints counts only. Run it first: it shows what EXPA actually returns before
 anything is designed around it.
@@ -295,8 +298,8 @@ Monash `610`, UTS `2852`, UWA `671`, Murdoch `3909`. EXPA also has an office cal
 - `lc.expa_office_id` (nullable, add-only migration), filled in for every LC by the seed.
 - `make expa-sync`: for each Monday–Sunday week, one `performance_v3` call on office 1591,
   storing every LC's GV/GTa/GTe stage counts (applications and unique people), opens
-  and broken counts. Monthly `conversion_v2` process times per LC. Stored in an
-  aggregate-only table. Re-running overwrites, never duplicates. A bad EXPA response
+  and broken counts. Monthly `conversion_v2` sign-ups (EOIs) and process times per LC
+  and product. Stored in aggregate-only tables (built in step 4, `docs/exchange-data.md`). Re-running overwrites, never duplicates. A bad EXPA response
   stops with a clear message and leaves stored data untouched.
 - `GET /api/v1/exchange/summary?start=&end=` reads the stored counts. MC sees every LC
   and the total, an LC user only their own LC (scope applied in the query).
@@ -306,8 +309,8 @@ Monash `610`, UTS `2852`, UWA `671`, Murdoch `3909`. EXPA also has an office cal
   run the sync.
 
 **Risk** (largely retired): the URL, parameters and response shape were confirmed live on
-2026-12-07, and the Apps Script uses the same call. `conversion_v2` hasn't been tried
-from here yet.
+2026-12-07, and the Apps Script uses the same call. `conversion_v2` was confirmed live on
+2026-12-29, and a full default sync (283 calls) ran without errors (`docs/expa-api.md`).
 
 **Estimate:** 3 h (step 4)
 
@@ -523,7 +526,7 @@ sheet does today:
 | Conversion % (SU→OPEN, LeadGen→Meeting…), APD per member | Calculated in queries. Per member uses real headcount from memberships | Demo for oGV. **Rest: v1** |
 | FnG, TM, BD/ER, LCP performance | SONA number questions linked to metrics | 2–3 in demo. **Rest: v1** |
 | MC SONA Output | SONA compiled view | Demo (read-only). **Question writing: v1** |
-| GV sign-ups ("SU Data", BnM # GV SU) | EXPA. Sign-ups aren't in `performance_v3`, so another query is needed | **v1**, after exploring |
+| GV sign-ups ("SU Data", BnM # GV SU) | EXPA `conversion_v2` sign-ups, monthly, one number for all products (`docs/expa-api.md`) | Demo (step 4). Weekly sign-ups: v1 |
 | TM data | Not defined in the sheet either | Later |
 | Who is in each LC, in which position and function (kept by hand in LC sheets) | **EXPA member sync** (`docs/design/expa-member-sync.md`): Add member picks the person from the LC's EXPA list and checks their position live; sign-in refreshes it; the tool only adds extra functions. Before it: people are matched by EXPA id only and `aiesec_email` becomes optional (its own ticket). LCs must have their people on EXPA | **v1** |
 
@@ -913,20 +916,32 @@ editor (after 5.1).
 
 ### Step 4: EXPA sync (3 h)
 
-- [ ] **4.1 Sync table and client** (1.5 h)
-  - Table `expa_count (lc_id, week_start, product, stage, applications, people)` (`week_start`
-    is the week's Monday) and
-    `expa_process_time (lc_id, month, metric, days)`. Aggregates only.
-  - `app/services/expa_analytics.py`: the `performance_v3` call (unwrapping `response`),
-    and the `conversion_v2` call. The token comes from settings and never appears in logs
-    or errors.
-  - Done when: tests run against a stubbed response copied from the real shape (counts
-    only).
-- [ ] **4.2 `make expa-sync`** (0.75 h)
-  - Monday–Sunday weeks (`weeks_between`) up to last week (`--from`/`--to` to backfill). Upserts.
-    Prints a summary, e.g. "52 weeks, 9 LCs, 0 errors".
-- [ ] **4.3 Exchange read API** (0.75 h)
-  - `GET /api/v1/exchange/summary?start=&end=`, scoped. Also `docs/exchange-data.md`.
+Done 2026-12-29. How it works: `docs/exchange-data.md`; what EXPA returns:
+`docs/expa-api.md`. Grew from the plan: **products are separate** (Tech Lead,
+2026-12-29), so oGV, oGTa, oGTe and oGX (all products) each have their own metrics, and
+EOIs are synced (monthly, from `conversion_v2`).
+
+- [x] **4.1 Sync tables and client**
+  - Tables `expa_count (lc_id, week_start, product, stage, applications, people)` and
+    `expa_monthly (lc_id, month, product, measure, value)` (sign-ups and process times),
+    migration `0009`. Aggregates only.
+  - `app/services/expa_analytics.py`: `performance_v3` (unwrapping `response`) and
+    `conversion_v2`. The token is a `SecretStr`, never in errors, and httpx's request logs
+    are silenced (the token is in the URL).
+  - The metric catalog gains `expa_ogta_*`, `expa_ogte_*` and `expa_ogx_*`; oGX moves off
+    the GV-only numbers; opens and EOIs are shared by every exchange function.
+- [x] **4.2 `make expa-sync`**
+  - Default range: the previous and the current LC term, up to today (`--from`/`--to`
+    to backfill, `--dry-run`). Fetches everything first, then replaces in one
+    transaction; any failed call saves nothing. Prints e.g. "31 weeks, 7 months, 8 LCs +
+    Australia, 283 EXPA calls, 16 offices not in the tool" (live dry run, 2026-12-29).
+- [x] **4.3 Exchange read API**
+  - `GET /api/v1/exchange/summary?start=&end=`: MC sees Australia and every LC, others
+    their own LC. Crossing weeks split by days. `docs/exchange-data.md`.
+- [x] **4.4 Unique people (added, Tech Lead 2026-12-29)**
+  - `GET /api/v1/exchange/people?start=&end=` asks EXPA live for exactly the range (people
+    can't be added up from stored weeks) and keeps the answer an hour. 503 if EXPA can't
+    answer; the summary keeps working. Deployed, the API needs `EXPA_ACCESS_TOKEN`.
 
 ---
 

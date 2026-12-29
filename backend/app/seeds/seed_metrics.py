@@ -78,6 +78,31 @@ class MetricSeed:
 # test pins it, because a typo would quietly make a heading of its own. Migration
 # 0007 holds a frozen copy for databases seeded before headings existed.
 
+# --- EXPA numbers per product (MVP step 4, docs/expa-api.md) ---------------------
+# EXPA splits its funnel by product, so oGV, oGTa and oGTe each get their own numbers,
+# and oGX (an LC with no separate oGT VPs) gets all products combined. Opens and EOIs
+# can't be split by product in EXPA, so they are one shared number each.
+
+# Product prefix in the metric key -> its label.
+EXPA_PRODUCTS: dict[str, str] = {"ogv": "oGV", "ogta": "oGTa", "ogte": "oGTe", "ogx": "oGX"}
+# Funnel stages after opens -> label suffix. Keys are `expa_<product>_<stage>`.
+FUNNEL_STAGES: dict[str, str] = {
+    "applied": "Applications",
+    "accepted": "Accepted",
+    "approved": "Approved",
+    "approval_broken": "Approvals Broken",
+    "realised": "Realised",
+    "realisation_broken": "Realisations Broken",
+    "finished": "Finished",
+    "completed": "Completed",
+}
+# Process times -> label (prefixed with the product's). Keys are `expa_<product>_<time>`.
+PROCESS_TIMES: dict[str, str] = {
+    "pt_open_app": "Process Time Open→App",
+    "pt_app_acc": "Process Time App→Acc",
+    "pt_acc_apd": "Process Time Acc→Apd",
+}
+
 CATEGORIES: dict[str, tuple[str, ...]] = {
     "Outreach": (
         "initial_contact",
@@ -125,16 +150,11 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "Exchange": (
         "expa_eoi",
         "expa_ogv_open",
-        "expa_ogv_applied",
-        "expa_ogv_accepted",
-        "expa_ogv_approved",
-        "expa_ogv_approval_broken",
-        "expa_ogv_realised",
-        "expa_ogv_realisation_broken",
-        "expa_ogv_finished",
-        "expa_ogv_completed",
+        *(f"expa_{product}_{stage}" for product in EXPA_PRODUCTS for stage in FUNNEL_STAGES),
     ),
-    "Process times": ("expa_ogv_pt_open_app", "expa_ogv_pt_app_acc", "expa_ogv_pt_acc_apd"),
+    "Process times": tuple(
+        f"expa_{product}_{time}" for product in EXPA_PRODUCTS for time in PROCESS_TIMES
+    ),
 }
 CATEGORY_OF: dict[str, str] = {key: name for name, keys in CATEGORIES.items() for key in keys}
 
@@ -142,8 +162,6 @@ CATEGORY_OF: dict[str, str] = {key: name for name, keys in CATEGORIES.items() fo
 # LCs name the same work differently, so a metric links to every naming variant.
 
 EXCHANGE = ("ogx", "ogv", "ogta", "ogte")
-# oGX overarches the products; for oGV numbers, oGX or oGV is the exchange owner.
-GV_EXCHANGE = ("ogx", "ogv")
 # Every marketing naming variant. MKT is the generic name, so it gets everything.
 MARKETING = ("bnm", "mac", "mkt", "events", "pm", "dm")
 DIGITAL = ("bnm", "mac", "dm", "mkt")
@@ -164,17 +182,47 @@ def _expa(
     *,
     unit: str = "count",
     aggregation: MetricAggregation = MetricAggregation.SUM,
+    description: str = _EXPA_NOTE,
 ) -> MetricSeed:
     return MetricSeed(
         key=key,
         label=label,
-        description=_EXPA_NOTE,
+        description=description,
         functions=functions,
         owners=owners,
         unit=unit,
         aggregation=aggregation,
         active=False,
     )
+
+
+def _product_numbers(product: str) -> list[MetricSeed]:
+    """One product's funnel stages and process times, owned by its function.
+
+    Marketing also sees oGV applications (MC's goal sheet lists "# GV Apps" under BnM).
+    """
+    label = EXPA_PRODUCTS[product]
+    stages = [
+        _expa(
+            f"expa_{product}_{stage}",
+            f"{label} {suffix}",
+            MARKETING + (product,) if (product, stage) == ("ogv", "applied") else (product,),
+            (product,),
+        )
+        for stage, suffix in FUNNEL_STAGES.items()
+    ]
+    times = [
+        _expa(
+            f"expa_{product}_{time}",
+            f"{label} {time_label}",  # e.g. "oGTa Process Time Open→App"
+            (product,),
+            (product,),
+            unit="days",
+            aggregation=MetricAggregation.AVERAGE,
+        )
+        for time, time_label in PROCESS_TIMES.items()
+    ]
+    return stages + times
 
 
 def _nps(key: str, label: str, description: str, functions: tuple[str, ...]) -> MetricSeed:
@@ -361,41 +409,17 @@ METRICS: list[MetricSeed] = [
     _nps("er_partner_nps", "Partner NPS", "NPS from ER partners this month.", ("er",)),
     _nps("er_delegate_nps", "Delegate NPS", "NPS from delegates at ER events this month.", ("er",)),
     # --- EXPA numbers (owned: only the owning role's goals count) --------------
-    # EOIs are marketing's output; OPENs onward are exchange's (oGX or oGV).
-    _expa("expa_eoi", "EOIs", MARKETING + GV_EXCHANGE, MARKETING),
-    _expa("expa_ogv_open", "oGV Opens", MARKETING + GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_applied", "oGV Applications", MARKETING + GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_accepted", "oGV Accepted", GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_approved", "oGV Approved", GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_approval_broken", "oGV Approvals Broken", GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_realised", "oGV Realised", GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_realisation_broken", "oGV Realisations Broken", GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_finished", "oGV Finished", GV_EXCHANGE, GV_EXCHANGE),
-    _expa("expa_ogv_completed", "oGV Completed", GV_EXCHANGE, GV_EXCHANGE),
+    # EOIs are marketing's output; opens onward are exchange's. Opens and EOIs are one
+    # number for all products, so every exchange function sees them.
+    _expa("expa_eoi", "EOIs", MARKETING + EXCHANGE, MARKETING),
     _expa(
-        "expa_ogv_pt_open_app",
-        "Process Time Open→App",
-        GV_EXCHANGE,
-        GV_EXCHANGE,
-        unit="days",
-        aggregation=MetricAggregation.AVERAGE,
+        "expa_ogv_open",  # the key predates the product split; keys never change
+        "Opens",
+        MARKETING + EXCHANGE,
+        EXCHANGE,
+        description="All products: EXPA doesn't split opens by product. " + _EXPA_NOTE,
     ),
-    _expa(
-        "expa_ogv_pt_app_acc",
-        "Process Time App→Acc",
-        GV_EXCHANGE,
-        GV_EXCHANGE,
-        unit="days",
-        aggregation=MetricAggregation.AVERAGE,
-    ),
-    _expa(
-        "expa_ogv_pt_acc_apd",
-        "Process Time Acc→Apd",
-        GV_EXCHANGE,
-        GV_EXCHANGE,
-        unit="days",
-        aggregation=MetricAggregation.AVERAGE,
-    ),
+    *(metric for product in EXPA_PRODUCTS for metric in _product_numbers(product)),
 ]
 
 # Function key -> the metric its Home chart shows first (the template's "Y").
