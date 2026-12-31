@@ -206,7 +206,7 @@ Then fill in `.env`:
 **Why there is no live EXPA sign-in on your laptop.** EXPA only accepts
 `https://` redirect URIs, so it can't send the browser back to
 `http://localhost:8000/api/v1/auth/callback`. Live EXPA sign-in is tested on
-the dev environment (`members-dev.aiesecaustralia.org`, against EXPA staging).
+the dev environment (`members-dev.aiesecaustralia.org`).
 Locally, the automated tests cover the sign-in code with EXPA stubbed out
 (`make test`). See [`docs/auth.md`](auth.md), "EXPA backend setup".
 
@@ -215,8 +215,8 @@ Locally, the automated tests cover the sign-in code with EXPA stubbed out
 Per `docs/external-services.md`, the org's secret store is **Bitwarden**, with
 access granted by role via the MC.
 
-- The EXPA developer applications' Application UID and Secret (staging and
-  production, registered from the shared MC EXPA account, DEV-77) live in a
+- The EXPA developer application's Application UID and Secret (registered
+  from the shared MC EXPA account, DEV-77) live in a
   **shared Bitwarden collection** scoped to the dev team. Local development
   doesn't need them. They are set on the deployed environments (see below).
 - A new contributor gets Bitwarden access when they join.
@@ -257,8 +257,8 @@ Real secrets are **never** stored in a file in a deployed environment:
 | GitHub Actions | **No GCP secrets.** Workflows sign in to GCP with Workload Identity Federation. Only non-secret *variables* (project IDs, region, WIF provider) live under repo → Settings → Secrets and variables → Actions → Variables |
 | EXPA developer apps | the shared MC EXPA developer account (the origin of the client ids and secrets) |
 
-Local, dev and prod each use **different** values: different databases and different EXPA
-apps (dev uses EXPA staging). Never point local dev at prod.
+Local, dev and prod each use a **different** database. dev and prod share one EXPA app for
+now (`docs/auth.md`). Never point local dev at prod.
 
 ### Sign-in placeholder in deployed environments
 

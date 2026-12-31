@@ -35,6 +35,7 @@ from random import Random
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.core.audit import record_audit
 from app.core.permissions import MembershipContext
 from app.core.weeks import Week, week_of, weeks_between
@@ -334,7 +335,10 @@ class _DemoWriter:
                 term=term,
             )
             if problem is not None:
-                raise SystemExit(f"Presenter {p.email} can't be added: {problem}")
+                # No name or email: on a deployment this ends up in the logs.
+                raise SystemExit(
+                    f"The {p.lc_short_code} {p.position_key} presenter can't be added: {problem}"
+                )
 
     # --- 5. Records ---------------------------------------------------------------
 
@@ -616,6 +620,12 @@ def seed_demo(
     return writer.summary
 
 
+def presenters_path() -> Path:
+    """The presenters file: `PRESENTERS_FILE` if it's set, or the usual local one."""
+    configured = get_settings().presenters_file
+    return Path(configured) if configured else PRESENTERS_FILE
+
+
 def read_presenters_for(session: Session, path: Path = PRESENTERS_FILE) -> list[Presenter]:
     """Read the presenters file, checked against this database's positions and
     functions and the demo's LCs."""
@@ -634,7 +644,7 @@ def main() -> None:
     started = time.monotonic()
     with SessionLocal() as session:
         _refuse_if_present(session)
-        presenters = read_presenters_for(session)
+        presenters = read_presenters_for(session, presenters_path())
         summary = seed_demo(session, today=date.today(), presenters=presenters)
         session.commit()
     seconds = time.monotonic() - started

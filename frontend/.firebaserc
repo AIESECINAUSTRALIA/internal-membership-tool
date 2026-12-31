@@ -1,0 +1,12 @@
+{
+  "projects": {
+    "dev": "aiesec-au-mt-dev"
+  },
+  "targets": {
+    "aiesec-au-mt-dev": {
+      "hosting": {
+        "app": ["membership-tool-firebase-dev"]
+      }
+    }
+  }
+}

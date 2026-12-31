@@ -3,10 +3,10 @@
 **Decided:** by the Tech Lead, 2026-11-09. **Replaces:** Supabase (auth and interim
 database) and Vercel (temporary frontend hosting).
 
-**Status (2026-12-09):** EXPA sign-in is built (DEV-82, DEV-83) and the GCP foundation
-scripts are in `infra/`. Deploying the **demo** is parked: the Tech Lead is finishing the
-app first and will pick the demo's hosting later (`docs/mvp-definition.md`). This document
-is still the agreed long-term design.
+**Status (2027-01-01):** EXPA sign-in is built (DEV-82, DEV-83). The scripts for dev
+(`infra/`) and the deploy workflow are written, and waiting to be run: the steps are in
+`docs/deployment.md`, "Setting up dev". Hosting was parked while the app was finished; it isn't
+any more.
 
 Written for a reader with no prior context. Anything marked **[verify]** is a price, limit or
 behaviour taken from research or a guess. Check it before relying on it.
@@ -17,6 +17,11 @@ behaviour taken from research or a guess. Check it before relying on it.
 > Real member data may go onto **prod** once the gate in DEV-86 is met, with demo member
 > data as the fallback. **Dev still never holds real member data.** The cookie rule (one
 > `__session` cookie) and `Cache-Control: private, no-store` below are built (DEV-83).
+
+> **Changed 2026-12-31 (Tech Lead): dev uses EXPA production**, not staging, with only the
+> Tech Lead's own account on dev. Reasons and limits: `docs/auth.md`, "EXPA backend setup".
+> New resources also have spelled-out names (`membership-tool-...` instead of `mt-...`); the
+> project IDs can't change.
 
 > **About this copy.** Section numbers match the original design spec, so references
 > like "§5.3" elsewhere in the docs still point to the right place. Sections that were
@@ -48,7 +53,7 @@ behaviour taken from research or a guess. Check it before relying on it.
 **Goals**
 - dev and prod running on GCP in Sydney (`australia-southeast1`), at
   `members-dev.aiesecaustralia.org` and `members.aiesecaustralia.org`.
-- EXPA sign-in end to end: dev uses EXPA staging, prod uses EXPA production.
+- EXPA sign-in end to end: dev and prod both use EXPA production.
 - Deploys from GitHub Actions with no long-lived keys. Releases to prod are deliberate,
   approved promotions of an image already tested on dev.
 - Within **~$500 AUD/year**, shared with the website project, with budget alerts.
@@ -102,7 +107,7 @@ From `CLAUDE.md` and the conversation:
                                                                 │  serves the React build (static)
                                                                 │  rewrites /api/** ─────────────┐
                                                                                                  ▼
-   auth.aiesec.org  ◀── code exchange (server→server) ──  Cloud Run service "mt-api" (Sydney)
+   auth.aiesec.org  ◀── code exchange (server→server) ──  Cloud Run service "membership-tool-api" (Sydney)
    gis-api.aiesec.org/graphql ◀── currentPerson query ──   FastAPI container from Artifact Registry
                                                                 │  built-in Cloud SQL connection (unix socket)
                                                                 ▼
@@ -124,12 +129,12 @@ From `CLAUDE.md` and the conversation:
   - Frontend and API share **one origin**, so there's no production CORS and the cookie is
     simple.
 - **Cookie name must be `__session`.** When Firebase Hosting forwards to Cloud Run it
-  removes every cookie except `__session` **[verify on Firebase "manage cache" docs]**.
+  removes every cookie except `__session` (confirmed in Firebase's "manage cache" docs).
 - **API responses must send `Cache-Control: private, no-store`.** Firebase Hosting can cache
   forwarded responses at its CDN. Without this header, one person's data could be cached.
   Add it as backend middleware on every `/api` response.
-- **The Firebase project may need the pay-as-you-go "Blaze" plan** to forward to Cloud Run
-  **[verify]**. At our traffic this should cost ~$0.
+- **The Firebase project needs billing attached** to forward to Cloud Run, which puts it on
+  the pay-as-you-go "Blaze" plan. At our traffic this should cost ~$0.
 - **Cloud SQL: one shared-core instance** holding both databases. Two instances would push
   past budget (§11). dev and prod are kept apart by separate databases and separate DB users
   (§5.3).
@@ -144,9 +149,9 @@ From `CLAUDE.md` and the conversation:
 | CPU / memory | 1 vCPU / 512 MiB | same | FastAPI is light |
 | Concurrency | 40 | 40 | default-ish; DB pool is the real limit |
 | CPU allocation | request-only | request-only | cheapest |
-| Ingress | all | all | Firebase Hosting calls it over the internet **[verify whether "internal + Firebase" is possible]** |
+| Ingress | all | all | Firebase Hosting needs it: with "internal", forwarded requests get a 403 |
 | Invoker | allow unauthenticated | same | browsers call it; our app does auth |
-| Runtime service account | `mt-api-dev@` | `mt-api-prod@` | least privilege (§10) |
+| Runtime service account | `membership-tool-api-dev@` | `membership-tool-api-prod@` | least privilege (§10) |
 
 - **Production image.** Add a `prod` stage to `backend/Dockerfile`:
   - non-root user, no `--reload`
@@ -168,11 +173,11 @@ From `CLAUDE.md` and the conversation:
 | Maintenance window | Sunday 03:00 Sydney | quietest |
 | Deletion protection | **on** | deleting the instance deletes its automated backups |
 | Databases | `membership_prod`, `membership_dev` | |
-| Users (per env) | `mt_migrator_<env>` (owns the schema, used only by the migration job); `mt_app_<env>` (runtime login) | dev users have **no** `CONNECT` on the prod DB and vice versa (`REVOKE CONNECT … FROM PUBLIC`, then grant per env) |
-| Runtime grants | a shared NOLOGIN group role **`mt_runtime`**, granted to both `mt_app_dev` and `mt_app_prod`. Migrations grant table rights to `mt_runtime`, never to an env-specific name, so one migration works in both DBs. `mt_runtime` gets DML on tables but only `INSERT`/`SELECT` on `audit_log` | spec §8.4's database-level append-only protection. Roles are instance-wide, but table grants live inside each database, and `CONNECT` keeps the envs apart |
+| Users (per env) | `membership_tool_migrator_<env>` (owns the schema, used only by the migration job); `membership_tool_app_<env>` (runtime login) | dev users have **no** `CONNECT` on the prod DB and vice versa (`REVOKE CONNECT … FROM PUBLIC`, then grant per env) |
+| Runtime grants | a shared NOLOGIN group role **`membership_tool_runtime`**, granted to both `membership_tool_app_dev` and `membership_tool_app_prod`. Migrations grant table rights to `membership_tool_runtime`, never to an env-specific name, so one migration works in both DBs. `membership_tool_runtime` gets DML on tables but only `INSERT`/`SELECT` on `audit_log` | spec §8.4's database-level append-only protection. Roles are instance-wide, but table grants live inside each database, and `CONNECT` keeps the envs apart |
 
 Connection string in Secret Manager, one per env and user:
-`postgresql+psycopg://mt_app_prod:<pw>@/membership_prod?host=/cloudsql/<PROJECT>:australia-southeast1:<INSTANCE>`
+`postgresql+psycopg://membership_tool_app_prod:<pw>@/membership_prod?host=/cloudsql/<PROJECT>:australia-southeast1:<INSTANCE>`
 
 ### 5.4 Sign-in with EXPA (replaces Supabase Auth)
 
@@ -238,17 +243,15 @@ Browser                         Our API (Cloud Run)                       EXPA
 - **Sign-in audit.** One `auth.sign_in` entry per new session, no email in it. The
   Supabase `session_id` trick goes away, because a session row now marks "a new sign-in".
 - **Environments:**
-  - dev ↔ **EXPA staging** (`auth-staging.aiesec.org`, `staging-jruby.aiesec.org/graphql`)
-  - prod ↔ **EXPA production** (`auth.aiesec.org`, `gis-api.aiesec.org/graphql`)
-  - Each has its own developer application, both owned by the **shared MC-level EXPA
-    developer account** (credentials in Bitwarden).
+  - dev and prod ↔ **EXPA production** (`auth.aiesec.org`, `gis-api.aiesec.org/graphql`),
+    since 2026-12-31 (`docs/auth.md`).
+  - One developer application for now, owned by the **shared MC-level EXPA developer
+    account** (credentials in Bitwarden), which needs both callback URLs registered.
   - App type "Member facing" **[verify the right type with AIVP IM]**.
   - Callback URLs: `https://members.aiesecaustralia.org/api/v1/auth/callback` and
     `https://members-dev.aiesecaustralia.org/api/v1/auth/callback`.
 - **Lead time:**
   - AIVP IM approves developer apps within **14 days**.
-  - EXPA staging access is requested by emailing `vpis@ai.aiesec.org`, once per person who
-    needs a staging login.
   - **Apply first. It's on the critical path.**
 
 **New backend settings** (replace `SUPABASE_URL`):
@@ -277,7 +280,7 @@ Browser                         Our API (Cloud Run)                       EXPA
 ### 5.5 Supporting services
 
 - **Artifact Registry**
-  - One Docker repo `mt` in `australia-southeast1`, in the **prod** project.
+  - One Docker repo `membership-tool` in `australia-southeast1`, in the **prod** project.
   - dev pulls from it, so the exact image tested on dev is what prod runs.
   - Cleanup policy: keep the last 15 images plus anything tagged `v*`.
 - **Secret Manager**
@@ -299,7 +302,7 @@ Browser                         Our API (Cloud Run)                       EXPA
 |---|---|---|
 | GCP project | `aiesec-au-mt-dev` | `aiesec-au-mt-prod` (also holds Cloud SQL + Artifact Registry) |
 | URL | `members-dev.aiesecaustralia.org` | `members.aiesecaustralia.org` |
-| EXPA | staging | production |
+| EXPA | production, only the Tech Lead's own account | production |
 | Data | seed/demo only, may be reset any time | demo for the showcase, then wiped and loaded with real data for v1 |
 | Deploys | automatically on every merge to `main` | only on a release tag, after approval |
 
@@ -318,7 +321,7 @@ Browser                         Our API (Cloud Run)                       EXPA
 release workflow:
 1. Needs approval in the GitHub environment `production` (required reviewers: the
    `tech-leads` GitHub team, ≥2 members).
-2. Retags the **existing** image `…/mt/api:<sha>` as `vX.Y.Z`. No rebuild.
+2. Retags the **existing** image `…/membership-tool/api:<sha>` as `vX.Y.Z`. No rebuild.
 3. Takes an on-demand Cloud SQL backup labelled with the release.
 4. Runs the prod migration job (§8).
 5. Deploys the image to prod Cloud Run.
@@ -369,16 +372,16 @@ projects.]*
     `token.actions.githubusercontent.com`.
   - Attribute condition: the repository is `<org>/internal-membership-tool`.
   - Two deployer service accounts:
-    - `gh-deploy-dev@` can be impersonated only by this repo's `main` branch.
-    - `gh-deploy-prod@` can be impersonated only by jobs in the GitHub environment
+    - `github-deploy-dev@` can be impersonated only by this repo's `main` branch.
+    - `github-deploy-prod@` can be impersonated only by jobs in the GitHub environment
       `production` (`assertion.environment == 'production'`).
 - **Existing check workflows stay** (`backend.yml`, `frontend.yml`, path-filtered). New
   workflows:
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `deploy-dev.yml` | push to `main` (after checks pass), path-filtered: backend and/or frontend | build `backend` prod image → push `api:<sha>` → run `mt-migrate-dev` job → deploy `mt-api` (dev). Frontend: `npm ci && npm run build` → `firebase deploy --only hosting` to dev site |
-| `release-prod.yml` | push of tag `v*` | `environment: production` (approval) → retag image → on-demand backup → `mt-migrate-prod` job → deploy `mt-api` (prod) → build + deploy frontend to prod |
+| `deploy-dev.yml` | push to `main` (after checks pass), path-filtered: backend and/or frontend | build `backend` prod image → push `api:<sha>` → run `membership-tool-migrate-dev` job → deploy `membership-tool-api` (dev). Frontend: `npm ci && npm run build` → `firebase deploy --only hosting` to dev site |
+| `release-prod.yml` | push of tag `v*` | `environment: production` (approval) → retag image → on-demand backup → `membership-tool-migrate-prod` job → deploy `membership-tool-api` (prod) → build + deploy frontend to prod |
 | `rollback-prod.yml` | manual (`workflow_dispatch`, input: tag) | `environment: production` → deploy that tag's image + rebuild that tag's frontend. **Does not** reverse migrations |
 | `backup-cleanup.yml` | weekly cron | delete prod on-demand Cloud SQL backups older than 7 days (§12) |
 
@@ -386,8 +389,8 @@ projects.]*
 call `backend.yml`/`frontend.yml` as reusable workflows (`workflow_call`) with `needs:`, or
 trigger with `workflow_run`.
 
-- **Migrations** run as a **Cloud Run Job** (`mt-migrate-<env>`):
-  - Same image, command `alembic upgrade head`, runs as `mt_migrator_<env>`.
+- **Migrations** run as a **Cloud Run Job** (`membership-tool-migrate-<env>`):
+  - Same image, command `alembic upgrade head`, runs as `membership_tool_migrator_<env>`.
   - Ordering rule: run migrations, then deploy code.
   - So **every migration must be backward-compatible with the previous release**
     ("expand, then contract": add the column, ship the code, drop the old one in a later
@@ -460,10 +463,12 @@ accounts can be members)
 
 | SA | Project | Roles |
 |---|---|---|
-| `mt-api-prod@` | prod | `cloudsql.client`, `secretAccessor` on prod secrets only |
-| `mt-api-dev@` | dev | `secretAccessor` on dev secrets; `cloudsql.client` **on prod project** (instance-level) ; `artifactregistry.reader` on the prod repo |
-| `gh-deploy-prod@` | prod | `run.admin` (prod), `iam.serviceAccountUser` on `mt-api-prod@`, `artifactregistry.writer`, `cloudsql.admin` (for the on-demand backup), `firebasehosting.admin` |
-| `gh-deploy-dev@` | dev | `run.admin` (dev), `iam.serviceAccountUser` on `mt-api-dev@`, `artifactregistry.writer` on prod repo, `firebasehosting.admin` (dev) |
+| `membership-tool-api-prod@` | prod | `cloudsql.client`, `secretAccessor` on prod secrets only |
+| `membership-tool-api-dev@` | dev | `secretAccessor` on dev secrets; `cloudsql.client` **on prod project** |
+| `membership-tool-migrate-dev@` | dev | the same, for the migration job |
+| dev's Cloud Run **service agent** (Google's own account, not ours) | dev | `artifactregistry.reader` on the prod repo: it's the one that pulls the image |
+| `github-deploy-prod@` | prod | `run.admin` (prod), `iam.serviceAccountUser` on `membership-tool-api-prod@`, `artifactregistry.writer`, `cloudsql.admin` (for the on-demand backup), `firebasehosting.admin` |
+| `github-deploy-dev@` | dev | `run.admin` (dev), `iam.serviceAccountUser` on `membership-tool-api-dev@` and `membership-tool-migrate-dev@`, `artifactregistry.writer` on prod repo, `firebasehosting.admin` (dev) |
 
 **Operator account:** `hello@aiesecaustralia.org` (Bitwarden, held by the Tech Lead only, 2FA
 backup codes in the same item) is the member of `gcp-org-admins@`. If the Tech Lead is
@@ -558,10 +563,9 @@ GCP bills in the billing account's currency. **Prices below are research estimat
 
 - **Monitoring and alerts** (all to `gcp-org-admins@aiesecaustralia.org`, the `ALERTS_GROUP`
   in `infra/env.sh`, never a personal inbox):
-  - Uptime check on `https://members.aiesecaustralia.org/healthz`, every 5 minutes from 3
-    regions. Alert after 2 consecutive failures. `firebase.json` rewrites `/healthz` as
-    well as `/api/**` to Cloud Run. The backend serves `/healthz` at the root today, so the
-    check tests DNS → Firebase → Cloud Run end to end.
+  - Uptime check on `https://members.aiesecaustralia.org/api/v1/health`, every 5 minutes from 3
+    regions. Alert after 2 consecutive failures. It isn't `/healthz` because Cloud Run
+    reserves some paths ending in `z`. The check tests DNS → Firebase → Cloud Run end to end.
   - Cloud Run prod 5xx rate > 5% over 10 minutes.
   - Cloud SQL disk > 80%, CPU > 90% for 15 minutes.
   - New error group in Error Reporting: email.
@@ -623,10 +627,8 @@ showcase.
   Backend tests stub the EXPA client, the same pattern as today's stubbed key resolver.
   **There is no backend login stub.** A test keeps proving that a request without a valid
   session gets a 401.
-- **Testing real EXPA sign-in:** use the **dev environment** (EXPA staging). EXPA only
+- **Testing real EXPA sign-in:** use the **dev environment**. EXPA only
   accepts https redirect addresses, so `http://localhost` can't be registered.
-  *[Builder may try registering `https://localhost:5173/api/v1/auth/callback` on the
-  staging app with Vite's https mode. Optional, not required.]*
 - Vite `server.proxy: { '/api': 'http://backend:8000' }` (Docker) makes local requests
   same-origin, so the cookie behaves as in prod.
 - Talking to the **dev** database from a laptop (the Tech Lead as `hello@`; devs once they
@@ -637,7 +639,7 @@ showcase.
 ## 19. Decisions recorded and open items
 
 **Answered by the Tech Lead (2026-11-09):**
-- **Showcase: second week of December 2026.** (Demo hosting parked on 2026-12-07; see the status above.)
+- **Showcase: second week of December 2026.** (The demo was skipped. Hosting was parked on 2026-12-07 and picked up again on 2026-12-31.)
 - The GCP Organization is created with the `hello@aiesecaustralia.org` login. That account
   then stays in `gcp-org-admins@` as the break-glass account (§10). _Changed 2026-12-04:
   `hello@` is now the operator account for all GCP work, used only by the Tech Lead (§10)._
@@ -647,5 +649,4 @@ showcase.
 **Still to verify** (marked [verify] above):
 - Sydney Cloud SQL price and GST
 - the Cloud Run domain-mapping region list
-- the Firebase `__session` rule and Blaze requirement
 - EXPA `state` support and the app type

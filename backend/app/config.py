@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # signing in. On a deployment this equals APP_BASE_URL (Firebase serves both).
     frontend_origin: str = "http://localhost:5173"
 
-    # EXPA's OAuth server: where the browser is sent to sign in. EXPA staging on dev.
+    # EXPA's OAuth server: where the browser is sent to sign in.
     expa_auth_url: str = "https://auth.aiesec.org"
 
     # EXPA's GraphQL API, asked "who is this?" with the access token after sign-in.
@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     # start with this on unless both URLs above are localhost (see
     # `check_dev_login_is_local` and docs/auth.md, "Local dev sign-in").
     dev_login_enabled: bool = False
+
+    # Where the demo seed finds its presenters (app/seeds/presenters.py). Empty means the
+    # git-ignored file next to that module. The dev seed job (infra/45-seed-dev.sh) sets it,
+    # because the file is never in the image.
+    presenters_file: str = ""
 
     @property
     def allowed_email_domain_set(self) -> frozenset[str]:

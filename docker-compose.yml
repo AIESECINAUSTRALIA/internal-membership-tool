@@ -16,7 +16,9 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      target: dev                       # the auto-reloading stage, not the deployed one
     env_file: .env
     ports: ["8000:8000"]
     volumes: ["./backend:/app"]        # venv lives at /opt/venv, outside the mount

@@ -129,3 +129,9 @@ backend/app/seeds/presenters.local.csv
 
 # MC's goal sheet export for `make import-goals` (MVP task 1.8): real data. Never commit.
 backend/app/seeds/goals.local.csv
+
+# Firebase CLI's local cache (frontend/firebase.json).
+.firebase/
+
+# Short-lived Google sign-in file that the deploy workflow makes.
+gha-creds-*.json

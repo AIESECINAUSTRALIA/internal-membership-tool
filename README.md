@@ -40,7 +40,7 @@ Open:
 | | URL |
 |---|---|
 | Frontend | http://localhost:5173 |
-| API | http://localhost:8000 (`/` and `/healthz`) |
+| API | http://localhost:8000 (`/` and `/api/v1/health`) |
 
 ## Daily use
 

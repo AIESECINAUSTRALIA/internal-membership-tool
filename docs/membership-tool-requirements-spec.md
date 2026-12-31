@@ -1161,8 +1161,8 @@ mean, and the deletion-request SLA — before launch.
 
 - **OAuth only**, via **EXPA** (AIESEC's own OAuth provider, `auth.aiesec.org`;
   decided 2026-11-09). People sign in with their EXPA account. No password auth, no
-  self-service signup, no identity system of our own. The dev environment uses EXPA's
-  staging copy (`auth-staging.aiesec.org`) with test data only.
+  self-service signup, no identity system of our own. The dev environment also signs
+  in through EXPA production (Tech Lead, 2026-12-31; limits in `docs/auth.md`).
 - The **backend** runs the OAuth exchange: it swaps EXPA's code for a token using the
   client secret, reads `currentPerson { id aiesec_email }` from the GIS GraphQL API, then
   **discards EXPA's tokens**. We don't store them.
@@ -1197,7 +1197,7 @@ mean, and the deletion-request SLA — before launch.
   (DEV-83), replacing the interim Google sign-in via Supabase Auth (DEV-36).
   The backend runs the OAuth exchange and issues its own server-side session;
   the frontend uses the session cookie with same-origin API requests. Manual
-  sign-in on the dev environment against EXPA staging is still to be verified.
+  sign-in on the dev environment is still to be verified.
   Design: §5.4 of `docs/design/gcp-deployment.md`.
 
 `TODO:` Confirm the exact set of official email domains, and whether any legitimate

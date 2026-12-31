@@ -36,7 +36,7 @@ deployed. Never commit them, paste them into a chat or ticket, or print them.
 
 | Variable | What it is | Used for |
 |---|---|---|
-| `EXPA_CLIENT_ID`, `EXPA_CLIENT_SECRET` | Our OAuth app's credentials (one app on EXPA staging for dev, one on production for prod) | Sign-in only (`docs/auth.md`) |
+| `EXPA_CLIENT_ID`, `EXPA_CLIENT_SECRET` | Our OAuth app's credentials (one production app, used by dev and prod) | Sign-in only (`docs/auth.md`) |
 | `EXPA_ACCESS_TOKEN` | A **dev token**: an access token belonging to one EXPA account | Reading GraphQL and Analytics data (scripts, the exchange sync) |
 
 - **A dev token sees exactly what its owner sees in EXPA.** An MC account's token sees all
@@ -64,7 +64,7 @@ be logged.
 
 ## 2. Endpoints
 
-| Service | Production | Staging (dev) |
+| Service | Production (dev and prod) | Staging (not used) |
 |---|---|---|
 | OAuth (sign-in) | `https://auth.aiesec.org` | `https://auth-staging.aiesec.org` |
 | GraphQL (GIS) | `https://gis-api.aiesec.org/graphql` | `https://staging-jruby.aiesec.org/graphql` |
@@ -76,6 +76,7 @@ be logged.
   find the `analyze.json` request, and set `EXPA_ANALYTICS_URL` to match.
 - Staging and production are separate systems. Staging has test data, so real exchange
   numbers only come from production. They are aggregates, so they may be stored on dev.
+  Dev signs in through production too (`docs/auth.md`, "EXPA backend setup").
 
 ---
 

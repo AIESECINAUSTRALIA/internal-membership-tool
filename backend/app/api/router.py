@@ -9,6 +9,7 @@ from app.api.v1 import (
     dev_auth,
     exchange,
     goals,
+    health,
     lcs,
     me,
     members,
@@ -20,6 +21,7 @@ from app.api.v1 import (
 )
 
 api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(dev_auth.router)
 api_router.include_router(members.router)

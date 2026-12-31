@@ -28,7 +28,7 @@ def test_rejected_writes_are_not_cacheable() -> None:
 
 
 def test_non_api_routes_are_left_alone() -> None:
-    response = client.get("/healthz")
+    response = client.get("/")
 
     assert response.status_code == 200
     assert "cache-control" not in response.headers

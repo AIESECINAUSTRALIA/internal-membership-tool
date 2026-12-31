@@ -391,25 +391,37 @@ off, and then edit the log with no schema change at all.
 `INSERT` and `SELECT` are unaffected. `backend/tests/test_audit_log.py`
 attempts each blocked statement with raw SQL and asserts it's rejected.
 
-**Why a trigger and not `GRANT`/`REVOKE`.** The textbook approach is to give
-the app a login role with only `INSERT`/`SELECT` on this table. That does
-nothing here, because the app connects as the **owner** of the tables (the
-`POSTGRES_USER` in `DATABASE_URL`). In local Docker and CI, that user is
-also a **superuser**. Postgres never applies privilege checks to superusers,
-and an owner can always grant privileges back to itself. A trigger fires for
-every role, owner and superuser included. It lives entirely in one
-migration, so there's no change to `DATABASE_URL`, Docker Compose, CI or the
-hosted database's role setup.
+**Two layers: triggers and grants.** The triggers fire for every user, including the tables'
+owner and a superuser, which is what local Docker and CI connect as. Grants alone would do
+nothing there. On a deployment the app connects as a limited user that also has no right to
+change this table (migration `0012`, see "Database roles" below). Losing one layer doesn't
+open the log.
 
-**What it doesn't stop.** Someone with DDL rights (the owner) can still
-`DROP TRIGGER`, `ALTER TABLE ... DISABLE TRIGGER` or `DROP TABLE`, and a
-migration downgrade past this revision drops the table, taking the log with it.
-That can't happen by accident: it's a deliberate schema change and would have
-to go through a migration and code review. If stronger protection is ever
-needed, the next step is a separate least-privilege login role for the app
-(no DDL, only `INSERT`/`SELECT` here), with the owner role reserved for
-migrations. That changes how every environment connects, so it's a
-deploy-time hardening task, not part of this table.
+**What it doesn't stop.** The user that owns the tables (the migrator) can still drop the
+triggers or the table. That can't happen by accident: it takes a deliberate schema change,
+through a migration and code review. The app's own user can't do it.
+
+## Database roles
+
+On a deployment, the app doesn't own its tables, so a bug or a break-in can't change the
+schema or rewrite the audit log.
+
+| Role | Signs in | What it can do |
+|---|---|---|
+| `membership_tool_migrator_dev`, `_prod` | the migration job | Owns the tables. The only one that can create or change them |
+| `membership_tool_app_dev`, `_prod` | the running app | Only what it gets from `membership_tool_runtime` |
+| `membership_tool_runtime` | nobody | Holds the app's rights: read and write rows in every table, except: only add to and read `audit_log`, and only read `alembic_version` (which migrations have run) |
+
+- **Why a shared role?** Migrations grant rights to `membership_tool_runtime` and never name
+  an environment, so the same migration works on dev and prod.
+- **New tables are covered automatically** (`ALTER DEFAULT PRIVILEGES` in `0012`), as long as
+  the migrator creates them.
+- **dev and prod share one database server.** Each user can only connect to its own
+  environment's database.
+- **Locally and in CI** one superuser does everything, so these limits don't apply.
+  `backend/tests/test_runtime_role.py` switches to the runtime role to test them.
+
+How migrations run: [`database-changes.md`](database-changes.md).
 
 ## EAV: `attribute` + `attribute_value`
 
@@ -1056,7 +1068,7 @@ the same PR.
 | `membership.end_date` | Nullable | Required when adding a membership (spec §5.3) |
 | `position.rank` | **Done** (DEV-0049): higher number = higher position | Same (spec §2) |
 | `position.level`, `position.can_add_same_rank` | Added and filled in for the spec §2 keys (DEV-0049). No trigger yet | A trigger enforcing the level-match rule (spec §3.6, §3.4) |
-| `audit_log` protection | Application code only | DB-level: the runtime role `mt_runtime` gets only `INSERT`/`SELECT` on `audit_log`. Migrations run as a separate migrator role (spec §8.4; GCP design §5.3) |
+| `audit_log` protection | **Done:** triggers (`0001`) and grants (`0012`). The separate database users are created with the Cloud SQL instance | Same (spec §8.4; GCP design §5.3) |
 
 Two things to watch when changing seeds:
 

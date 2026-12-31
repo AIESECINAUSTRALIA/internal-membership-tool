@@ -108,8 +108,3 @@ app.include_router(api_router)
 @app.get("/")
 def read_root() -> dict[str, str]:
     return {"message": "Hello from the Membership Tool API"}
-
-
-@app.get("/healthz")
-def healthz() -> dict[str, str]:
-    return {"status": "ok"}

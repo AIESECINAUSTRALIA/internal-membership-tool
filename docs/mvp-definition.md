@@ -1,7 +1,7 @@
 # MVP definition for the demo
 
 **Status:** agreed, 2026-12-08. The build plan is at the end. **Owner:** Tech Lead (sole developer until the demo).
-**Budget:** about 30 working hours. **Hosting:** decided later, out of scope here.
+**Budget:** about 30 working hours. **Hosting:** Google Cloud (picked up again 2026-12-31): `docs/deployment.md`.
 
 This doc says what each part of the app must do **for the demo**, what already exists,
 what is left to build, and what is cut. The full product is in

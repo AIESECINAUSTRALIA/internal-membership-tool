@@ -15,7 +15,7 @@
 #
 #   Each budget emails ALERTS_GROUP at 50%, 90% and 100% of actual spend, and when the
 #   forecast says spend will reach 100% by the end of the period. What to do when one
-#   arrives: docs/costs.md (DEV-80) or, until it exists, design doc §11.
+#   arrives: docs/costs.md.
 #
 # THERE IS NO AUTOMATIC SPENDING CAP, ON PURPOSE
 #   Google Cloud budgets only send alerts. A cap would need a script that turns off billing,

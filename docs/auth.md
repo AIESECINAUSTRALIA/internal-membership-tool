@@ -301,11 +301,25 @@ in the shared Bitwarden collection.
 
 | Environment | EXPA | `EXPA_AUTH_URL` | `EXPA_GRAPHQL_URL` |
 |---|---|---|---|
-| dev | staging app, created on `expa-staging.aiesec.org` | `https://auth-staging.aiesec.org` | `https://staging-jruby.aiesec.org/graphql` |
-| prod | production app, created on `expa.aiesec.org` | `https://auth.aiesec.org` | `https://gis-api.aiesec.org/graphql` |
+| dev and prod | production app, created on `expa.aiesec.org` | `https://auth.aiesec.org` | `https://gis-api.aiesec.org/graphql` |
 
-Staging and production are separate systems: a staging app's credentials or
-tokens are rejected by production, and the other way round.
+The app needs both redirect URIs registered, one per environment. If a sign-in is refused on
+EXPA's own page, check that first.
+
+**Why dev uses EXPA production too** (Tech Lead, 2026-12-31). The plan was EXPA staging, but
+nobody has staging logins and the production app is approved. Limits that come with this:
+
+- **Only the Tech Lead's own `person` row goes on dev.** Dev never holds other real people's
+  details.
+- **`ALLOWED_EMAIL_DOMAINS` stays `aiesec.net`.** People may log in to EXPA with a personal
+  address such as Gmail. That's fine: we match EXPA's `aiesec_email`, not the address they
+  typed. Never add `gmail.com`: we don't collect personal emails (spec §4.1).
+- **dev and prod share one client secret for now.** Before anyone else can read dev's
+  secrets, register a separate EXPA app for dev.
+
+EXPA staging (`https://auth-staging.aiesec.org`, `https://staging-jruby.aiesec.org/graphql`)
+is a separate system with its own accounts. Its credentials don't work on production, or the
+other way round.
 
 Keep secrets in the organisation's approved secret store. Do not put
 `EXPA_CLIENT_SECRET` in a `VITE_` variable, a commit, a PR description
@@ -544,7 +558,7 @@ are covered in `src/test/httpApi.test.ts`.
 
 A passing test suite does not prove that live EXPA sign-in works. Before
 DEV-83 is accepted, someone other than the implementer must confirm a
-manual sign-in on `members-dev.aiesecaustralia.org` against EXPA staging.
+manual sign-in on `members-dev.aiesecaustralia.org`.
 This also checks the registered callback, Firebase's forwarding of API
 requests and cookies, and the deployed backend's configuration.
 

@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db.session import engine
 from app.models.kpi import KpiRecord
 from app.models.membership import Membership, Team, TeamMember
@@ -23,12 +24,13 @@ from app.models.person import Person
 from app.models.privacy import AuditLog
 from app.models.reporting import KpiGoal
 from app.repositories.kpi import metrics_for_function
-from app.seeds.presenters import Presenter
+from app.seeds.presenters import PRESENTERS_FILE, Presenter
 from app.seeds.seed_demo import (
     START_OVER_MESSAGE,
     DemoSummary,
     _refuse_if_present,
     demo_data_present,
+    presenters_path,
     read_presenters_for,
     seed_demo,
 )
@@ -311,3 +313,17 @@ def test_every_mu_team_names_its_team_leader(seeded: Seeded) -> None:
             )
         ).first()
         assert in_team is not None, team.name
+
+
+def test_the_presenters_file_can_be_set_for_the_dev_seed_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    get_settings.cache_clear()
+    try:
+        assert presenters_path() == PRESENTERS_FILE
+
+        monkeypatch.setenv("PRESENTERS_FILE", "/secrets/presenters.csv")
+        get_settings.cache_clear()
+        assert presenters_path() == Path("/secrets/presenters.csv")
+    finally:
+        get_settings.cache_clear()

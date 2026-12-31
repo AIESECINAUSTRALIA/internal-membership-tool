@@ -147,8 +147,7 @@ EXPA's GraphQL API (`gis-api.aiesec.org/graphql`) has `memberPositions(filters:
 ## Privacy and environments
 
 - This is **real member data**. It runs on **prod only**, and only once the DEV-86 gate
-  is met. **Dev never holds it**: on dev the sync is off, or reads EXPA staging, which
-  has no real people.
+  is met. **Dev never holds it**: on dev the sync is off.
 - It reads only the fields above plus the name (`person { first_name last_name }`).
   Nothing else about the person: no phone, no birthday, no personal email.
 - Add member shows the adder the names and EXPA positions of their own LC only, which

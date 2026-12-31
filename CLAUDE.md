@@ -35,7 +35,7 @@ is plain Postgres reached by connection string. Design and reasons:
 > frontend (DEV-83). The frontend uses relative `/api` URLs and the backend's
 > HttpOnly session cookie. Mock sign-in is available for local development
 > and tests only (`docs/auth.md`). Live sign-in on the dev environment must
-> still be verified against EXPA staging before DEV-83 is accepted.
+> still be verified before DEV-83 is accepted.
 >
 > Supabase and Vercel are being retired. Don't build new work on either.
 
@@ -57,7 +57,7 @@ Deployed environments (being set up; see the design doc for details):
 
 | Environment | URL | EXPA | Gets new code |
 |---|---|---|---|
-| **dev** | `members-dev.aiesecaustralia.org` | EXPA staging | automatically, on every merge to `main` |
+| **dev** | `members-dev.aiesecaustralia.org` | EXPA production, with only the Tech Lead's own account (2026-12-31, `docs/auth.md`) | automatically, on every merge to `main` |
 | **prod** | `members.aiesecaustralia.org` | EXPA production | only from an approved release tag (`vX.Y.Z`) that promotes the image already tested on dev |
 
 Deploys run from GitHub Actions with Workload Identity Federation (no keys). Migrations run
@@ -109,7 +109,7 @@ CI will reject the PR if any of these fail — catch them locally first.
 
 ### Current state
 
-The backend serves `GET /` and `GET /healthz`, and has the initial relational schema
+The backend serves `GET /` and `GET /api/v1/health`, and has the initial relational schema
 (`lc`, `term`, `position`, `function`, `person`, `membership`, `team`, `team_member`),
 the append-only `audit_log` with its `record_audit` helper, a repository layer and
 baseline seeds — see `docs/data-model.md`. The frontend has its
@@ -221,7 +221,7 @@ Motivation for replacing WordPress (design/speed vs. CMS usability vs. need for 
 | Database | **Cloud SQL Postgres 16**, Sydney: one smallest shared-core instance holding `membership_dev` and `membership_prod`, kept apart by separate DB users. Daily backups kept **7 days** + point-in-time recovery (the 7 days is also the privacy bound after anonymisation). No HA. Never a tier that auto-expires data. |
 | File/image storage | **Cloud Storage** (Sydney, one bucket per environment, no public access), never stored directly in DB rows. Not created until the first upload feature needs it. |
 | Hosting | **Cloud Run** (API, scale to zero) behind **Firebase Hosting** (frontend, custom domain, free SSL, forwards `/api/**` to Cloud Run). No load balancer: it would cost ~AU$330/yr. No self-hosted servers. |
-| Auth | **EXPA OAuth** (`auth.aiesec.org`; dev uses EXPA staging). Managed by AIESEC International, so no passwords or custom identity system of ours. Developer apps are owned by the shared MC EXPA developer account, never a personal one. |
+| Auth | **EXPA OAuth** (`auth.aiesec.org`, for dev and prod). Managed by AIESEC International, so no passwords or custom identity system of ours. Developer apps are owned by the shared MC EXPA developer account, never a personal one. |
 | Domain / DNS | Subdomains of `aiesecaustralia.org` (registered at Squarespace Domains, **expires 2027-10-23**, auto-renew on). **DNS stays on Cloudflare**, which the national team owns; records for Firebase must be "DNS only" (grey cloud). This is the one exception to "everything on GCP". |
 | Infra as code | Commented, safe-to-re-run `gcloud` scripts in `infra/` plus checklists in the docs. Not Terraform. A console change gets copied back into the scripts in the same PR. |
 | Access | Google Workspace groups on `aiesecaustralia.org` hold all GCP roles, never named individuals: `gcp-org-admins@` (the one admin group: org, billing, Owner on both projects, receives alerts) and `membership-tool-developers@` (edit dev, view prod; empty until devs have `aiesecaustralia.org` accounts). Groups can't hold people's `@aiesec.net` accounts, so **all GCP work (deploys, database, billing) is done as `hello@aiesecaustralia.org`, used only by the Tech Lead** (Tech Lead decision, 2026-12-04; accepted risks and recovery through the Workspace super admin in the doc below). Who owns what, the handover and offboarding checklists: `docs/access-and-ownership.md`. |
