@@ -32,7 +32,6 @@ import {
   canMoveToTeam,
   actingPosition,
   fixedTeam,
-  homeChartScope,
   isActive,
   narrowToMembership,
   scopeCovers,
@@ -62,7 +61,6 @@ import type {
   CustomField,
   CustomFieldValue,
   FunctionDef,
-  HomeChart,
   IsoDate,
   Lc,
   MemberQuery,
@@ -82,7 +80,6 @@ import type {
   UpdateLcInput,
   UpdatePositionInput,
 } from '../types'
-import { shortLabel } from '../../lib/labels'
 import { definitionProblem, KEY_PATTERN } from './attributeRules'
 import {
   mockExchangePeople,
@@ -395,6 +392,7 @@ export function createMockApi(options: MockApiOptions = {}): Api {
     const acting = actingMembership(actor)
     return {
       scope: widestScope(me.permissions, 'analytics_report', 'view'),
+      membershipIds: actor.memberships.map((m) => m.id),
       lcId: acting?.lc.id ?? null,
       functionKey: acting?.function?.key ?? null,
       teamId: acting?.team?.id ?? null,
@@ -878,35 +876,15 @@ export function createMockApi(options: MockApiOptions = {}): Api {
       return mockGvaBreakdown(analyticsWorld(), analyticsViewer(), view, metricKey, start, end)
     },
 
-    async getGvaSeries(view, metricKey, start, end) {
+    async getGvaSeries(view, metricKey, start, end, grain) {
       await wait()
-      return mockGvaSeries(analyticsWorld(), analyticsViewer(), view, metricKey, start, end)
+      return mockGvaSeries(analyticsWorld(), analyticsViewer(), view, metricKey, start, end, grain)
     },
 
     async getExchangePeople(start, end) {
       await wait()
       requireActor()
       return mockExchangePeople(analyticsWorld(), start, end)
-    },
-
-    async getHomeChart(): Promise<HomeChart> {
-      await wait()
-      const { actor } = requireActor()
-      const acting = actingMembership(actor)
-      const scope = homeChartScope(acting)
-      const where =
-        scope === 'team' ? (acting?.team?.name ?? 'your team')
-        : scope === 'function' ? (acting?.function ? shortLabel(acting.function.label) : 'your function')
-        : 'All LCs'
-      // No KPI catalog yet (spec §4.3 TODO), so there is nothing to plot: "No data exists".
-      return {
-        scope,
-        kpi: null,
-        availableKpis: [],
-        title: `Monthly activity, ${where}`,
-        period: 'monthly',
-        points: [],
-      }
     },
 
     // ---- Admin console: LCs (§1.5, §2A.2) -----------------------------------

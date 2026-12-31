@@ -12,11 +12,14 @@ import { actingPosition, actorFromMe } from '../auth/permissions'
 import { BreakdownTable } from '../components/data/BreakdownTable'
 import { DataBreadcrumb } from '../components/data/DataBreadcrumb'
 import { GvaTable } from '../components/data/GvaTable'
-import { MetricChart } from '../components/data/MetricChart'
+import { MetricsField } from '../components/MetricsField'
+import { type ChartLine, MetricChart } from '../components/data/MetricChart'
 import { PerformanceTable } from '../components/data/PerformanceTable'
 import { NotBuiltYetDialog } from '../components/NotBuiltYetDialog'
 import { OptionToggleGroup } from '../components/OptionToggleGroup'
 import { type DataPreset, PRESET_LABELS, presetRange } from '../lib/dataRanges'
+import { type ChartPick, chartSlots, functionChoices, funnelPicks, keepAllowed, pickFor } from '../lib/metricChoices'
+import { useSeriesSet } from '../lib/useSeriesSet'
 
 const ISO = 'YYYY-MM-DD'
 type PresetChoice = DataPreset | 'custom'
@@ -124,7 +127,11 @@ export function DataPage({ today = dayjs() }: { today?: Dayjs }) {
   // The selected metric's breakdown and chart, for the view actually shown.
   const shownViewKey = report ? JSON.stringify(viewOf(report.target)) : null
   const detailKey = `${shownViewKey}|${selectedMetric}|${start}|${end}`
-  const [detail, setDetail] = useState<{ key: string; breakdown: GvaBreakdown; series: GvaSeries } | null>(null)
+  // The last answer (loaded, or failed). It stays on screen while the next one loads, so
+  // the section and its Metrics field never unmount mid-edit (keyboard focus stays put).
+  const [detail, setDetail] = useState<
+    { key: string; breakdown: GvaBreakdown; series: GvaSeries; failed?: false } | { key: string; failed: true } | null
+  >(null)
   useEffect(() => {
     if (!shownViewKey || !selectedMetric) return
     let cancelled = false
@@ -137,14 +144,73 @@ export function DataPage({ today = dayjs() }: { today?: Dayjs }) {
         if (!cancelled) setDetail({ key: detailKey, breakdown, series })
       },
       () => {
-        // The tables above still stand; the detail section just stays empty.
+        // The tables above still stand; the section says the details didn't load.
+        if (!cancelled) setDetail({ key: detailKey, failed: true })
       },
     )
     return () => {
       cancelled = true
     }
   }, [api, shownViewKey, selectedMetric, start, end, detailKey])
-  const currentDetail = detail?.key === detailKey ? detail : null
+  const detailFailed = detail?.key === detailKey && detail.failed === true
+  // Shown: the current details, or the last ones while new ones load.
+  const shownDetail = detail && !detail.failed && !detailFailed ? detail : null
+  const detailUpdating = selectedMetric !== null && detail?.key !== detailKey
+
+  // The Metrics field: more metrics on the selected metric's chart (docs/data-page.md,
+  // "Comparing metrics"). Its first chip is the metric selected in the tables, and the
+  // breakdown stays that one's. A metric that no longer fits (another view, range or
+  // selected metric) drops out quietly.
+  const [compared, setCompared] = useState<ChartPick[]>([])
+  const [slots, setSlots] = useState<ReadonlyMap<string, number>>(new Map())
+  const choices = useMemo(() => (report ? functionChoices(report) : []), [report])
+  const main = selectedMetric ? pickFor(choices, selectedMetric) : null
+  const shownCompared = main ? keepAllowed(choices, [main, ...compared]).slice(1) : []
+  const charted = main && shownCompared.length > 0 ? [main, ...shownCompared] : []
+  const fieldValue = main ? [main, ...shownCompared] : []
+  const chartKeys = charted.map((p) => p.metricKey)
+  const lineSlots = chartSlots(chartKeys, slots)
+  // Only fetched while comparing; one metric alone uses the detail's series, as before.
+  // 'aligned': a weekly and a monthly-only metric together are all shown by month.
+  const comparison = useSeriesSet(shownViewKey, chartKeys, start, end, 'aligned')
+  /** A metric clicked in the tables. Comparisons it hides are dropped, not kept for later. */
+  const selectFromTable = (metricKey: string) => {
+    setCompared(shownCompared)
+    setSelectedMetric(metricKey)
+  }
+  const updatePicks = (picks: ChartPick[]) => {
+    // Removing every chip deselects the metric: the page goes back to "pick a metric".
+    if (picks.length === 0) {
+      setSelectedMetric(null)
+      setCompared([])
+      return
+    }
+    // Removing the first chip makes the next one the selected metric (and its breakdown).
+    if (picks[0].metricKey !== selectedMetric) setSelectedMetric(picks[0].metricKey)
+    setCompared(picks.slice(1))
+    setSlots(chartSlots(picks.map((p) => p.metricKey), lineSlots))
+  }
+  const funnel = main ? funnelPicks(choices, main.functionKey) : []
+  const showFunnel = () => {
+    setSelectedMetric(funnel[0].metricKey)
+    setCompared(funnel.slice(1))
+    setSlots(new Map(funnel.map((p, i) => [p.metricKey, i])))
+  }
+  const lineOf = (pick: ChartPick) =>
+    choices.find((c) => c.functionKey === pick.functionKey)?.metrics.find((m) => m.line.metricKey === pick.metricKey)?.line
+  const comparedLines: ChartLine[] = charted.flatMap((pick) => {
+    const metric = lineOf(pick)
+    const series = comparison?.series.get(pick.metricKey)
+    return metric && series ? [{ metric, series, slot: lineSlots.get(pick.metricKey) }] : []
+  })
+  const failedNames = charted
+    .filter((p) => comparison && !comparison.updating && comparison.failed.includes(p.metricKey))
+    .map((p) => lineOf(p)?.label ?? '')
+  // The chart's lines: none when nothing is selected (an empty graph); the selected metric's
+  // own series alone; or the compared set (while it first loads, the selected one alone).
+  const singleLine: ChartLine[] = shownDetail ? [{ metric: shownDetail.breakdown.metric, series: shownDetail.series }] : []
+  const dataLines: ChartLine[] =
+    selectedMetric === null ? [] : charted.length > 0 && comparedLines.length > 0 ? comparedLines : singleLine
 
   if (!me) return null
 
@@ -240,7 +306,7 @@ export function DataPage({ today = dayjs() }: { today?: Dayjs }) {
                     key={group.functionId}
                     group={group}
                     selectedMetric={selectedMetric}
-                    onSelectMetric={setSelectedMetric}
+                    onSelectMetric={selectFromTable}
                   />
                 ))}
               </Stack>
@@ -260,19 +326,39 @@ export function DataPage({ today = dayjs() }: { today?: Dayjs }) {
                 peopleUnavailable={peopleUnavailable}
                 target={report.target}
                 selectedMetric={selectedMetric}
-                onSelectMetric={setSelectedMetric}
+                onSelectMetric={selectFromTable}
               />
             </Paper>
           )}
 
-          {currentDetail && (
+          {/* Once a metric has been picked, the section stays: with its details, while new
+              ones load (the last ones stay, marked as updating), when they fail, and with an
+              empty graph after the last metric is removed. */}
+          {detail && (
             <Paper variant="outlined" sx={{ p: 3 }} component="section" aria-labelledby="data-detail-title">
               <Typography id="data-detail-title" variant="h2" component="h2" sx={{ mb: 2 }}>
-                {currentDetail.breakdown.metric.label}
+                {/* With nothing selected, the empty graph below says "No metric picked". */}
+                {selectedMetric === null ? 'Chart' : (shownDetail?.breakdown.metric.label ?? '')}
               </Typography>
               <Stack spacing={3}>
-                <BreakdownTable breakdown={currentDetail.breakdown} onOpen={(target) => setView(viewOf(target))} />
-                <MetricChart metric={currentDetail.breakdown.metric} series={currentDetail.series} />
+                {detailUpdating && !detailFailed && (
+                  <Typography role="status" color="text.secondary">
+                    Updating…
+                  </Typography>
+                )}
+                {detailFailed && <Typography role="alert">We couldn't load this metric's details.</Typography>}
+                {selectedMetric !== null && shownDetail && (
+                  <BreakdownTable breakdown={shownDetail.breakdown} onOpen={(target) => setView(viewOf(target))} />
+                )}
+                <MetricsField
+                  choices={choices}
+                  value={fieldValue}
+                  onChange={updatePicks}
+                  onShowFunnel={funnel.length ? showFunnel : undefined}
+                />
+                {failedNames.length > 0 && <Typography role="alert">We couldn't load {failedNames.join(', ')}.</Typography>}
+                {/* One chart element for every state, so its "Show as table" choice survives. */}
+                <MetricChart lines={dataLines} />
               </Stack>
             </Paper>
           )}

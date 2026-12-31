@@ -426,10 +426,6 @@ describe('the app with EXPA sign-in', () => {
 
     expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
     expect(screen.getByText('Welcome back, Ada.')).toBeInTheDocument()
-
-    // Chart data is still mock-only and has no mock session:
-    // empty state, not a spinner.
-    expect(await screen.findByText('No data exists')).toBeInTheDocument()
   })
 
   it('denies by default when the server grants no permissions', async () => {
@@ -557,7 +553,8 @@ describe('the app with EXPA sign-in', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open profile menu' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_OUT_FAILED)
+    // Home may show an alert of its own (its numbers can't load here), so find this one by text.
+    expect((await screen.findByText(SIGN_OUT_FAILED)).closest('[role="alert"]')).not.toBeNull()
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument()
   })
 

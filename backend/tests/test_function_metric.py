@@ -20,11 +20,11 @@ from app.models.attribute import Attribute, MetricAggregation
 from app.models.kpi import FunctionMetric, KpiRecord, KpiSource
 from app.models.membership import Membership
 from app.models.org import Function
+from app.repositories.analytics import Target, series
 from app.repositories.attribute import AttributeValidationError
 from app.repositories.kpi import (
     metric_owners,
     metrics_for_function,
-    monthly_totals,
     record_kpi,
     rollup_by_function,
     set_home_chart_default,
@@ -270,7 +270,8 @@ def _value(
 
 
 def _both_rollups(db: Session, metric: Attribute, membership: Membership) -> tuple[float, float]:
-    """The November value from `rollup_by_function` and from `monthly_totals`."""
+    """The November value from `rollup_by_function` and from the Data page's month series
+    (`analytics.series`, which Home's chart also uses)."""
     rows = rollup_by_function(
         db,
         lc_id=membership.lc_id,
@@ -281,16 +282,11 @@ def _both_rollups(db: Session, metric: Attribute, membership: Membership) -> tup
     by_function = {row[0]: float(row[2]) for row in rows}
     function = db.get(Function, membership.function_id)
     assert function is not None
-    monthly = monthly_totals(
-        db,
-        attribute_id=metric.id,
-        scope="function",
-        start=date(2026, 11, 1),
-        end=date(2026, 11, 30),
-        lc_id=membership.lc_id,
-        function_id=membership.function_id,
-    )
-    return by_function[function.key], monthly[date(2026, 11, 1)]
+    target = Target("function", lc_id=membership.lc_id, function_id=membership.function_id)
+    _, points = series(db, target, metric, date(2026, 11, 1), date(2026, 11, 30), grain="month")
+    (november,) = points
+    assert november[2] is not None
+    return by_function[function.key], november[2]
 
 
 def _two_members(db: Session) -> tuple[Membership, Membership]:
@@ -341,7 +337,12 @@ def test_average_metric_is_not_summed(db_session: Session) -> None:
     _value(db_session, metric, first, 40, date(2026, 11, 7))
     _value(db_session, metric, second, 60, date(2026, 11, 14))
 
-    assert _both_rollups(db_session, metric, first) == (50, 50)
+    # Neither sums (that would be 100). `rollup_by_function` takes a plain average; the
+    # Data page weights each value by its days (40 over 7 days, 60 over 14 days), the
+    # rule for averages in docs/data-model.md, "Weeks".
+    by_function, data_page = _both_rollups(db_session, metric, first)
+    assert by_function == 50
+    assert data_page == pytest.approx((40 * 7 + 60 * 14) / 21)
 
 
 def test_latest_metric_takes_most_recent_period(db_session: Session) -> None:

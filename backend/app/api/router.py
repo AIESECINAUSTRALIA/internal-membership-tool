@@ -9,7 +9,6 @@ from app.api.v1 import (
     dev_auth,
     exchange,
     goals,
-    home,
     lcs,
     me,
     members,
@@ -27,7 +26,6 @@ api_router.include_router(members.router)
 api_router.include_router(lcs.router)
 api_router.include_router(positions_functions.router)
 api_router.include_router(reference.router)
-api_router.include_router(home.router)
 api_router.include_router(attributes.router)
 api_router.include_router(me.router)
 api_router.include_router(people.router)

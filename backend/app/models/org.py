@@ -104,6 +104,22 @@ class Position(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class ChartGroup(Base):
+    """Lookup: which functions' metrics may share one chart (docs/data-page.md).
+
+    Exchange and Partnerships are separate sales funnels, so their metrics are never
+    drawn together. A group that `joins_any` (Marketing) may join either one. Functions
+    with no group compare only within themselves (Tech Lead, 2026-12-31).
+    """
+
+    __tablename__ = "chart_group"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    label: Mapped[str] = mapped_column(String)
+    joins_any: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
 class Function(Base):
     """Lookup: "which function" a membership represents (BD, MKT, oGV, ...)."""
 
@@ -115,3 +131,5 @@ class Function(Base):
     key: Mapped[str] = mapped_column(String, unique=True, index=True)
     label: Mapped[str] = mapped_column(String)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Which metrics this function's may be charted with (`ChartGroup`). None: only its own.
+    chart_group_id: Mapped[int | None] = mapped_column(ForeignKey("chart_group.id"), nullable=True)

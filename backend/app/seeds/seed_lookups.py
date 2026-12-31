@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
-from app.models.org import Function, Position
+from app.models.org import ChartGroup, Function, Position
 
 # Spec §2: a HIGHER `rank` is a HIGHER position (Member = 1 ... MCP = 7). The
 # permission code compares ranks (§3.4), so this order matters.
@@ -71,6 +71,32 @@ FUNCTIONS: list[dict[str, object]] = [
 ]
 
 
+# Which functions' metrics may share a chart (docs/data-page.md, Tech Lead 2026-12-31).
+# Migration 0011 inserts the same lists.
+CHART_GROUPS: list[dict[str, object]] = [
+    {"key": "exchange", "label": "Exchange", "joins_any": False},
+    {"key": "partnerships", "label": "Partnerships", "joins_any": False},
+    # Marketing may be compared with either sales funnel.
+    {"key": "marketing", "label": "Marketing", "joins_any": True},
+]
+# function key -> chart group key. Functions not listed compare only within themselves.
+FUNCTION_CHART_GROUPS: dict[str, str] = {
+    "ogx": "exchange",
+    "ogv": "exchange",
+    "ogta": "exchange",
+    "ogte": "exchange",
+    "bd": "partnerships",
+    "er": "partnerships",
+    "ewa": "partnerships",
+    "bnm": "marketing",
+    "mac": "marketing",
+    "mkt": "marketing",
+    "events": "marketing",
+    "pm": "marketing",
+    "dm": "marketing",
+}
+
+
 def seed_positions(session: Session) -> None:
     existing_keys = set(session.execute(select(Position.key)).scalars())
     for row in POSITIONS:
@@ -85,10 +111,29 @@ def seed_functions(session: Session) -> None:
             session.add(Function(**row))
 
 
+def seed_chart_groups(session: Session) -> None:
+    """Adds missing chart groups, and sets a function's group only where none is set,
+    so a change made in the database survives a re-seed."""
+    groups = {g.key: g for g in session.execute(select(ChartGroup)).scalars()}
+    for row in CHART_GROUPS:
+        if row["key"] not in groups:
+            group = ChartGroup(**row)
+            session.add(group)
+            groups[str(row["key"])] = group
+    session.flush()
+    functions = session.execute(
+        select(Function).where(Function.key.in_(FUNCTION_CHART_GROUPS))
+    ).scalars()
+    for function in functions:
+        if function.chart_group_id is None:
+            function.chart_group_id = groups[FUNCTION_CHART_GROUPS[function.key]].id
+
+
 def main() -> None:
     with SessionLocal() as session:
         seed_positions(session)
         seed_functions(session)
+        seed_chart_groups(session)
         session.commit()
 
 

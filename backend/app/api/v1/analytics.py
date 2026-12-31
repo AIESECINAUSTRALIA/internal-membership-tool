@@ -28,6 +28,7 @@ from app.repositories.membership import build_membership_context
 from app.schemas.analytics import (
     BreakdownOut,
     BreakdownRowOut,
+    ChartGroupOut,
     ConversionOut,
     GroupOut,
     GvaReportOut,
@@ -121,7 +122,7 @@ def _target_out(db: Session, target: repo.Target) -> TargetOut:
     )
 
 
-def _line_out(line: repo.GvaLine) -> LineOut:
+def _line_out(line: repo.GvaLine, function_keys: list[str] | None = None) -> LineOut:
     return LineOut(
         metricKey=line.metric.key,
         label=line.metric.label,
@@ -132,6 +133,8 @@ def _line_out(line: repo.GvaLine) -> LineOut:
         actual=for_display(line.actual),
         gva=line.gva,
         gap=line.gap,
+        category=line.metric.category,
+        functionKeys=function_keys or [],
     )
 
 
@@ -143,6 +146,20 @@ def _metric_or_404(db: Session, key: str) -> Attribute:
     ).scalar_one_or_none()
     if metric is None:
         raise HTTPException(status_code=404, detail="There is no such metric.")
+    return metric
+
+
+def _metric_for_view(view: "_View", key: str) -> Attribute:
+    """The metric asked for, if this view has it: 404 otherwise.
+
+    EXPA and SONA numbers belong to the LC (docs/data-page.md), so a team or member view
+    has none: the report already leaves them out. The breakdown and the chart must too.
+    Otherwise they would read the LC's numbers (`_value_target`), and a member opening
+    their own view (step 7) could see their whole LC's exchange results.
+    """
+    metric = _metric_or_404(view.db, key)
+    if view.target.level in ("team", "member") and repo.is_performance(metric):
+        raise HTTPException(status_code=404, detail="There is no such metric for this view.")
     return metric
 
 
@@ -163,10 +180,19 @@ def get_gva(view: _View = Depends()) -> GvaReportOut:
                 label=group.function.label,
                 score=group.score,
                 lines=[_line_out(line) for line in group.lines],
+                homeMetricKey=group.home_metric_key,
+                chartGroup=(
+                    ChartGroupOut(key=group.chart_group.key, joinsAny=group.chart_group.joins_any)
+                    if group.chart_group is not None
+                    else None
+                ),
             )
             for group in report.productivity
         ],
-        performance=[_line_out(line) for line in report.performance],
+        performance=[
+            _line_out(line, report.performance_functions.get(line.metric.id))
+            for line in report.performance
+        ],
         conversions=[
             ConversionOut(
                 product=c.product, fromStage=c.from_stage, toStage=c.to_stage, rate=c.rate
@@ -174,6 +200,7 @@ def get_gva(view: _View = Depends()) -> GvaReportOut:
             for c in report.conversions
         ],
         lastSyncedAt=report.last_synced_at,
+        homeMetricKey=repo.home_metric_key(db, view.target),
     )
 
 
@@ -183,7 +210,7 @@ def get_breakdown(
 ) -> BreakdownOut:
     """One metric for the view, and one level down."""
     db = view.db
-    attribute = _metric_or_404(db, metric)
+    attribute = _metric_for_view(view, metric)
     own = repo.breakdown_line(db, view.target, attribute, view.start, view.end)
     rows = repo.breakdown(db, view.target, attribute, view.start, view.end)
     return BreakdownOut(
@@ -206,13 +233,19 @@ def get_breakdown(
 
 @router.get("/series", response_model=SeriesOut)
 def get_series(
-    metric: str = Query(description="The metric's key"), view: _View = Depends()
+    metric: str = Query(description="The metric's key"),
+    grain: Literal["auto", "month"] = Query(
+        "auto", description="`month` for month by month; `auto` is weekly where it can be"
+    ),
+    view: _View = Depends(),
 ) -> SeriesOut:
     """One metric week by week (or month by month), actual against goal."""
-    attribute = _metric_or_404(view.db, metric)
-    grain, points = repo.series(view.db, view.target, attribute, view.start, view.end)
+    attribute = _metric_for_view(view, metric)
+    grain_out, points = repo.series(
+        view.db, view.target, attribute, view.start, view.end, grain=grain
+    )
     return SeriesOut(
-        grain=grain,
+        grain=grain_out,
         points=[
             PointOut(start=a, end=b, actual=for_display(actual), goal=for_display(goal))
             for a, b, actual, goal in points

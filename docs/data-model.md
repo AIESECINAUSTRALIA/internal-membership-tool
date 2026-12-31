@@ -148,6 +148,32 @@ code or writing a migration.
 
 Seeded with the spec §2 positions and the agreed functions — see "Seed data" below.
 
+### `chart_group`: which functions' numbers may share a chart
+
+Home and the Data page can draw several metrics on one chart (the Metrics field,
+`docs/data-page.md`). Which ones may go together is data, not code (Tech Lead,
+2026-12-31):
+
+| `chart_group` | `joins_any` | Functions (`function.chart_group_id`) |
+|---|---|---|
+| `exchange` | false | oGX, oGV, oGTa, oGTe |
+| `partnerships` | false | BD, ER, EwA |
+| `marketing` | true | BnM, MaC, MKT, Events, PM, DM |
+| *(none)* | | President, MX, FnG, OD |
+
+- Exchange and Partnerships are separate sales funnels: their metrics never share a chart.
+- A group with `joins_any` (Marketing) may join either funnel.
+- A function with no group (`chart_group_id` null) compares only within itself. So does a
+  function added later in the Admin console until someone sets its group.
+- Migration `0011_chart_group` creates and fills both. `app/seeds/seed_lookups.py`
+  repeats the lists (migrations can't import app code), and `tests/test_chart_group.py`
+  checks the copies agree. The seed only fills a group or link that is missing, so a
+  change made in the database survives a re-seed.
+- To move a function, update `function.chart_group_id` with a migration, and change the
+  other two copies to match. There's no Admin screen for this yet (Phase 2).
+- The rule itself (one funnel, plus anything that `joins_any`) is in
+  `frontend/src/lib/metricChoices.ts`.
+
 ### `person`
 
 One row per human. **This is the only table allowed to hold PII** (spec
@@ -550,7 +576,7 @@ constraint — a hard uniqueness constraint on `(attribute_id, membership_id,
 period_start, period_end)` would incorrectly block a function logging more than one
 event-based record in the same window. **Never store a pre-summed total**: every
 LC/function/team/date-range rollup is computed at query time
-(`app/repositories/kpi.py::rollup_by_function`, `monthly_totals`), never a maintained
+(`app/repositories/kpi.py::rollup_by_function`, `app/repositories/analytics.py`), never a maintained
 aggregate. How records combine depends on the KPI's `aggregation` (below).
 
 **Tracking's weekly rows are unique** (migration `0006`, MVP step 3). Numbers entered
@@ -870,7 +896,8 @@ Unique on (`lc_id`, `month`, `product`, `measure`).
 ## `home_chart_default`
 
 Which KPI the homepage chart plots for a function
-when the viewer doesn't pick one (spec §2A.4). The product decision behind it is in
+when the viewer doesn't pick one (spec §2A.4). How Home uses it: `docs/home-page.md`
+(the Data page's report names it as `homeMetricKey`). The original decision is in
 `docs/home-chart.md`.
 
 | Column | Purpose |

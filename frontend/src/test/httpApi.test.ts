@@ -786,6 +786,13 @@ describe('Data page (MVP step 5)', () => {
     )
   })
 
+  it('getGvaSeries asks for month by month when given a grain (Home, step 7)', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ grain: 'month', points: [] }))
+    const series = await makeApi().getGvaSeries({}, 'ec_sat', '2026-07-01', '2026-12-30', 'month')
+    expect(call()[0]).toBe(`${BASE}/api/v1/analytics/series?start=2026-07-01&end=2026-12-30&metric=ec_sat&grain=month`)
+    expect(series.grain).toBe('month')
+  })
+
   it('getExchangePeople throws an HttpError with status 503 when EXPA is unavailable', async () => {
     fetchSpy.mockReturnValueOnce(errorResponse(503, '{"detail":"Unique people aren\'t available right now: x"}'))
     await expect(makeApi().getExchangePeople('2026-11-01', '2026-11-30')).rejects.toMatchObject({ status: 503 })

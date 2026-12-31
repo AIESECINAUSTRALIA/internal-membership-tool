@@ -17,11 +17,10 @@ from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Date, Numeric, and_, cast, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, Numeric, and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.orm import Session
 
-from app.core.permissions import HomeChartScope
 from app.models.attribute import (
     Attribute,
     AttributeAppliesTo,
@@ -340,12 +339,6 @@ def set_home_chart_default(
     session.flush()
 
 
-def list_home_chart_kpis(session: Session, *, function_id: int | None) -> Sequence[Attribute]:
-    """Every KPI a viewer in this function may pick on the homepage chart:
-    active, and one the function can use. Ordered by label for a dropdown."""
-    return metrics_for_function(session, function_id)
-
-
 def resolve_home_chart_kpi(
     session: Session, *, function_id: int | None, kpi_key: str | None
 ) -> Attribute | None:
@@ -395,58 +388,3 @@ def month_starts(start: date, end: date) -> list[date]:
         months.append(current)
         current = date(current.year + current.month // 12, current.month % 12 + 1, 1)
     return months
-
-
-def monthly_totals(
-    session: Session,
-    *,
-    attribute_id: int,
-    scope: HomeChartScope,
-    start: date,
-    end: date,
-    lc_id: int | None = None,
-    function_id: int | None = None,
-    team_id: int | None = None,
-) -> dict[date, float]:
-    """One KPI per calendar month, combined by its aggregation (sum, average or
-    latest, see `aggregate_values`), for records whose
-    `period_start` falls in `[start, end]`. Keyed by the month's first day;
-    a month with no records is absent (the caller fills in zeros).
-
-    Scope decides whose records count (spec §2A.4):
-    - `team`: records logged against `team_id` (`kpi_record.team_id`, the team
-      as of the record's period). No team means nothing to show, so `{}` —
-      never an unfiltered total.
-    - `function`: memberships in `lc_id` with `function_id`.
-    - `all`: every LC.
-
-    A record is bucketed by the month its `period_start` falls in. Records are
-    weekly, monthly or per-event (spec §4.3), so they almost never straddle a
-    month boundary by much; splitting a value across months would invent data.
-    """
-    month = cast(func.date_trunc("month", KpiRecord.period_start), Date)
-    stmt = (
-        select(month, aggregate_values(_aggregation_of(session, attribute_id)))
-        .where(
-            KpiRecord.attribute_id == attribute_id,
-            KpiRecord.period_start >= start,
-            KpiRecord.period_start <= end,
-        )
-        .group_by(month)
-    )
-    if scope == "team":
-        if team_id is None:
-            return {}
-        stmt = stmt.where(KpiRecord.team_id == team_id)
-    elif scope == "function":
-        if lc_id is None:
-            return {}
-        stmt = stmt.join(Membership, Membership.id == KpiRecord.membership_id).where(
-            Membership.lc_id == lc_id,
-            # IS NULL when the membership has no function, rather than `= NULL`
-            # (which matches nothing).
-            Membership.function_id.is_(None)
-            if function_id is None
-            else Membership.function_id == function_id,
-        )
-    return {row[0]: float(row[1]) for row in session.execute(stmt).all()}

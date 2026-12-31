@@ -26,15 +26,15 @@ const TEAM_A = target('team', 'Team A', { teamId: '3' })
 
 const line = (key: string, label: string, goal: number, actual: number): GvaLine => ({
   metricKey: key, label, unit: 'count', aggregation: 'sum', lowerIsBetter: false,
-  goal, actual, gva: actual / goal, gap: actual - goal,
+  goal, actual, gva: actual / goal, gap: actual - goal, category: null, functionKeys: [],
 })
 const IC = line('initial_contact', 'Initial Contact', 10, 13)
 const FC = line('final_contact', 'Final Contact', 4, 2)
 
 const reportFor = (view: GvaReport['target'], path: GvaTarget[]): GvaReport => ({
   start: '2026-12-01', end: '2026-12-29', target: view, path,
-  productivity: [{ functionId: '5', functionKey: 'ogv', label: 'oGV', score: 0.9, lines: [IC, FC] }],
-  performance: [], conversions: [], lastSyncedAt: null,
+  productivity: [{ functionId: '5', functionKey: 'ogv', label: 'oGV', score: 0.9, lines: [IC, FC], homeMetricKey: null, chartGroup: null }],
+  performance: [], conversions: [], lastSyncedAt: null, homeMetricKey: null,
 })
 
 const BREAKDOWN: GvaBreakdown = {

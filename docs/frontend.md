@@ -190,10 +190,10 @@ These are in the mock and the frontend, but **not in the spec or schema yet**:
 
 - **`Position.presidential` / `Function.presidentOnly`**: LCP and MCP use the President
   function, and nobody else does (spec §2 says "for LCP and MCP").
-- **`Position.homeChartScope`**: which default chart the homepage shows. Member and Team
-  Leader see a team chart, LCVP and LCP a function chart (as requested). MC positions see
-  all of Australia, which is a guess (spec §12 #12). Any other position gets the team
-  chart, the narrowest scope (backend `home_chart_scope`).
+- **`Position.homeChartScope`**: no longer used by Home (step 7). Home shows the Data
+  page's default view, or a member's own numbers (`docs/home-page.md`). The field and the
+  backend's `home_chart_scope` are still in the positions data; removing them is a later
+  cleanup.
 - **The permission matrix** in `api/mock/seed.ts` is illustrative. The real seed is a spec
   TODO (§3.3). In particular the mock lets Team Leaders extend terms but not move people,
   and gives LCVPs `lc` scope for adding, changing and tracking (Tech Lead, 2026-12-22),
@@ -273,6 +273,29 @@ Their menu items and routes are gated by the same permission the real pages will
 (`navigation/navConfig.ts` and `App.tsx`). `built: false` in `navConfig.ts` hides an
 item whose page doesn't exist at all yet.
 
+## Home
+
+**Built (MVP step 7).** `pages/HomePage.tsx`, from the Data page's numbers. Full rules:
+`docs/home-page.md`.
+- A `MonthPicker` (`components/MonthPicker.tsx`: ‹ [month ▾] › with a year-and-month
+  grid in a popover, reaching back 24 months) is the month's heading and sets the month
+  for `GvaTiles` and `ExchangeSnapshot` (`components/home/`). The current month runs to
+  today (`lib/homeMonths.ts`). It is reusable; nothing else uses it yet.
+- The chart is the Data page's `MetricChart`, month by month (`getGvaSeries(…, 'month')`),
+  over 6 or 12 months, with a Metric select. `MetricChart`'s optional `onPick` and
+  `selected` let a point, or its row's "Show this month" button, pick the month.
+- Members (no Data page) get their own member view. Everyone else gets the Data page's
+  default view and an "Open the Data page" link, using the nav's own check
+  (`visibleNavItems`).
+- The chart's metrics are picked in two steps, function then metrics
+  (`components/home/MetricPicker.tsx`). **Metrics** (`components/MetricsField.tsx`, shared
+  with the Data page) is a searchable, grouped, multi-select MUI `Autocomplete` holding up
+  to 8 metrics. The grouping and the rules are in `lib/metricChoices.ts`, loading is in
+  `lib/useSeriesSet.ts`, and colours are the theme's `palette.chart` (`docs/data-page.md`,
+  "Comparing metrics").
+- Loading follows the Data page: each answer is kept with the request it answers. While
+  a month loads, a status line says which month the numbers on screen are for.
+
 ## Profile custom fields
 
 The Profile page can edit person-level custom fields (spec §2A.9, §4.2), but the real
@@ -332,8 +355,8 @@ Memberships methods (including `unlinkExpa`) to `/api/v1/people` and
 The Admin console screens other than LCs, People, Memberships, Metrics & custom fields and Auditing
 (see `admin/adminNavConfig.ts`). The MC/admin permissions table on
 the Membership page (spec §2A.5, who may view it is open, §12 #19). Anywhere real KPI data
-would appear (the homepage chart, Tracking, the Data summary/chart/report generator, and
-Settings' Add/Rename/Deactivate function actions): the KPI catalog is still a spec TODO
+would appear (the Data page's report generator, and Settings' Add/Rename/Deactivate
+function actions): the KPI catalog is still a spec TODO
 (§4.3), and function mutations have no endpoint yet, so these show real layout with "No
 data exists" or a "Not built yet" dialog rather than working.
 

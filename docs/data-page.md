@@ -72,7 +72,10 @@ person's memberships (`app/core/permissions.py`):
   members.
 - `team` may open their team and its members.
 
-Members have no Data page. A view someone may not open is a **403 before any 404**, so
+Members have no Data page. **Everyone may open their own member view**, whatever their
+grant: Home uses it to show each person their own numbers (`docs/home-page.md`). A team
+or member view has no performance numbers, so its breakdown and chart refuse EXPA and
+SONA metrics with a 404 (they would otherwise read the LC's numbers). A view someone may not open is a **403 before any 404**, so
 nobody can tell another LC's ids from made-up ones. The page opens on the widest view a
 person's grants allow:
 - MC: Australia.
@@ -155,11 +158,78 @@ A line looks like this:
 ```json
 {"metricKey": "initial_contact", "label": "Initial Contact", "unit": "count",
  "aggregation": "sum", "lowerIsBetter": false,
- "goal": 20.0, "actual": 11.0, "gva": 0.55, "gap": -9.0}
+ "goal": 20.0, "actual": 11.0, "gva": 0.55, "gap": -9.0,
+ "category": "Outreach", "functionKeys": []}
 ```
+
+`category` and `functionKeys` are for Home's metric picker (`docs/home-page.md`). This
+page doesn't use them.
+- `category` is the catalog heading.
+- `functionKeys` is only filled on performance lines: the view's functions that the
+  catalog links the number to. Tracked lines already sit in their function's group.
+- Each productivity group also carries `homeMetricKey`, its Home chart default.
 
 Member rows show names (people in scope may see them) and never emails. **Nothing on this
 page can be exported.**
+
+## Comparing metrics (the Metrics field)
+
+Both Home's chart and this page's chart can show several metrics at once (Tech Lead,
+2026-12-31). The **Metrics** field is a multi-select: each metric on the chart is a chip.
+(A first version had a separate "Compare with" field; the Tech Lead asked for the metrics
+field itself to take several.) The last chip can be removed too. There's no clear-all
+button, so a full chart isn't wiped by one click.
+
+- On this page the field sits above the chart. Its first chip is the metric selected in
+  the tables, and the breakdown stays that one's. Removing the first chip makes the next
+  one the selected metric. Removing the last one deselects it and leaves an empty graph
+  ("No metric picked") until a metric is picked in the tables. Once a metric has been
+  picked, the section stays on screen (keyboard focus stays in the field): while new
+  numbers load, the old ones stay, marked "Updating…", and a failed load says "We couldn't
+  load this metric's details."
+- Picking another metric in the tables drops any compared metric it can't share a chart
+  with (a process time with counts). It isn't brought back later.
+- On Home it comes after **Function**: that function's metrics are listed first, by
+  category, then other functions' metrics under each function's name. Here every group is
+  a function.
+
+- **Plain lines on one y-axis**, raw numbers. A small number (oGV Completed) looks flat
+  next to a big one (Applications). The tooltip and the table still give exact numbers.
+  There is never a second axis.
+- **At most 8 metrics**, enough for the whole exchange funnel. **Show the whole funnel**
+  charts a product's 8 stages (Applications → Completed) and selects Applications.
+- **Only the same unit:** counts with counts. Process times (days), NPS and percentages
+  never join counts.
+- **Sales funnels stay apart:** Exchange and Partnerships metrics never share a chart.
+  Marketing may join either, and exchange functions may join each other. A function with
+  no group (President, MX, FnG, OD) compares only within itself. The groups are data
+  (`chart_group`, `docs/data-model.md`).
+- **What's offered:** every metric in the view's report, under its function. A metric that
+  can't be added stays in the list, greyed, with the reason ("Different unit (days)",
+  "Exchange and Partnerships can't be compared", "Only compares within its own
+  function", "Up to 8 metrics"). That way people see why a metric they expect is missing.
+- **Which function a metric counts as:** a metric linked to a sales funnel and to
+  Marketing (oGV Applications) counts as the funnel's (`pickFor`), on both pages and
+  whichever heading it was picked under. So oGV Applications added under BnM still can't
+  join a Partnerships chart.
+- A metric that can't be added is still reachable with the arrow keys, so keyboard and
+  screen-reader users hear why.
+- **No goal lines** once there's more than one metric; the table has each metric's
+  actual, then each metric's goal.
+- **Colours** come from the theme's `palette.chart`: 8 colours, checked for colour-blind
+  readers. A metric keeps its colour while it stays on the chart, so removing one never
+  repaints the others. Each line also has its own marker shape; the 8th is dashed too.
+- **Weeks and months never mix.** EXPA sign-ups and process times only exist by month. If
+  any compared metric comes back by month, the weekly ones are asked again by month.
+- **Fetching:** one request per metric to `/analytics/series`, in parallel. No new
+  endpoint. A series that fails is named ("We couldn't load EC Sat."), and the chart keeps
+  the rest.
+- **Not saved.** Another view, range or selected metric keeps the comparisons that still
+  fit and quietly drops the rest. Saving a comparison would be homepage customisation (V2).
+- Each productivity group in `/gva` carries `chartGroup` (`{"key": "exchange",
+  "joinsAny": false}` or `null`).
+- Code: `components/MetricsField.tsx`, `lib/metricChoices.ts` (the rules),
+  `lib/useSeriesSet.ts` (loading), `components/data/MetricChart.tsx` (drawing).
 
 ## Not built yet (Phase 2)
 
@@ -168,6 +238,8 @@ page can be exported.**
 - **A function view falling back up to the LC's imported goal** when the function has
   no goal of its own.
 - **Exports, and the report builder.**
+- **Saving a comparison**, editing chart groups in the Admin console, and comparing
+  several views (LCs, teams) on one chart.
 - **Unique people for oGX.** People can't be added up across products.
 - **Week goals in reports.**
 - **Editing `lower_is_better` in the Admin console.** It is seeded today.

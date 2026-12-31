@@ -131,6 +131,13 @@ needs to be retired, ask the tech team.
 **Check it worked:** the new function appears in the list as **Active**, and is offered
 when adding a person.
 
+**Charts:** on Home and the Data page, people can put several numbers on one chart (the
+**Metrics** field). A new function's numbers can only be compared with each other, until
+the tech team puts the function into a group: **Exchange**, **Partnerships** or
+**Marketing**. You can't change that in the Admin console yet. Ask the tech team: it
+takes them a database migration plus a matching change in two places in the code, listed
+in `docs/data-model.md` under `chart_group`.
+
 ## Rename a function
 
 1. In the function's row, click **⋮**, then **Rename**.

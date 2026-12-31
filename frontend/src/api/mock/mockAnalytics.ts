@@ -11,6 +11,7 @@
 import dayjs from 'dayjs'
 
 import type {
+  ChartGroup,
   ExchangePeople,
   GvaBreakdown,
   GvaBreakdownRow,
@@ -39,6 +40,8 @@ export interface MockWorld {
 /** Who is looking: their widest Data page scope and where they sit. */
 export interface MockViewer {
   scope: Scope | null
+  /** Their active memberships: everyone may open their own member view (Home, step 7). */
+  membershipIds: string[]
   lcId: string | null
   functionKey: string | null
   teamId: string | null
@@ -53,6 +56,7 @@ function trackedMetrics(functionKey: string): [string, string][] {
       ['initial_contact', 'Initial Contact'],
       ['final_contact', 'Final Contact'],
       ['ec_booked', 'EC Booked'],
+      ['ec_sat', 'EC Sat'],
     ]
   }
   if (functionKey === 'bnm') {
@@ -62,6 +66,40 @@ function trackedMetrics(functionKey: string): [string, string][] {
     ]
   }
   return [['meetings_held', 'Meetings Held']]
+}
+
+/** Each function's Home chart metric, copied from `HOME_DEFAULTS` in the backend's
+ * `seed_metrics.py` for the functions the mock knows. */
+const MOCK_HOME_DEFAULTS: Record<string, string> = {
+  ogv: 'ec_sat', ogta: 'ec_sat', ogte: 'ec_sat', ogx: 'ec_sat',
+  bnm: 'accounts_engaged',
+}
+
+/** EXPA and SONA numbers belong to the LC: a team or member view has none. */
+function isPerformance(metricKey: string): boolean {
+  return metricKey.startsWith('expa_')
+}
+
+/** As the backend: a team or member view refuses EXPA numbers in its chart and breakdown. */
+function refusePerformance(target: GvaTarget, metricKey: string): void {
+  if ((target.level === 'team' || target.level === 'member') && isPerformance(metricKey)) {
+    throw new Error('There is no such metric for this view.')
+  }
+}
+
+/** Each function's chart group, as migration 0011 seeds it (docs/data-page.md). */
+export function mockChartGroup(functionKey: string): ChartGroup | null {
+  if (['ogx', 'ogv', 'ogta', 'ogte'].includes(functionKey)) return { key: 'exchange', joinsAny: false }
+  if (['bd', 'er', 'ewa'].includes(functionKey)) return { key: 'partnerships', joinsAny: false }
+  if (['bnm', 'mac', 'mkt', 'events', 'pm', 'dm'].includes(functionKey)) return { key: 'marketing', joinsAny: true }
+  return null
+}
+
+/** Each mock metric's catalog heading, as `CATEGORIES` in the backend's `seed_metrics.py`. */
+function categoryOf(metricKey: string): string {
+  if (['accounts_engaged', 'posts_created'].includes(metricKey)) return 'Social'
+  if (metricKey === 'meetings_held') return 'Partners'
+  return 'Outreach'
 }
 
 /** A number from 0 to 1 that depends only on the text: the same input, the same number. */
@@ -86,7 +124,14 @@ function makeLine(
   label: string,
   start: IsoDate,
   end: IsoDate,
-  options: { lowerIsBetter?: boolean; aggregation?: GvaLine['aggregation']; noGoal?: boolean; unit?: string } = {},
+  options: {
+    lowerIsBetter?: boolean
+    aggregation?: GvaLine['aggregation']
+    noGoal?: boolean
+    unit?: string
+    category?: string
+    functionKeys?: string[]
+  } = {},
 ): GvaLine {
   const days = dayjs(end).diff(dayjs(start), 'day') + 1
   const seed = `${target.level}|${target.lcId}|${target.functionId}|${target.teamId}|${target.membershipId}|${key}`
@@ -105,6 +150,8 @@ function makeLine(
     actual,
     gva,
     gap: goal !== null ? round2(actual - goal) : null,
+    category: options.category ?? null,
+    functionKeys: options.functionKeys ?? [],
   }
 }
 
@@ -148,6 +195,7 @@ function placeOf(world: MockWorld, target: GvaTarget): { lcId: string | null; fu
 }
 
 function canView(world: MockWorld, viewer: MockViewer, target: GvaTarget): boolean {
+  if (target.level === 'member' && viewer.membershipIds.includes(target.membershipId ?? '')) return true
   if (viewer.scope === 'all') return true
   if (target.level === 'australia') return false
   const place = placeOf(world, target)
@@ -192,19 +240,32 @@ function performanceLines(target: GvaTarget, functions: string[], start: IsoDate
   const lines: GvaLine[] = []
   for (const key of functions.filter((f) => EXCHANGE.includes(f))) {
     const product = key === 'ogv' ? 'oGV' : key === 'ogx' ? 'oGX' : key === 'ogta' ? 'oGTa' : 'oGTe'
+    // The catalog's 8 funnel stages (seed_metrics.FUNNEL_STAGES); fewer broken is better.
     for (const [stage, label] of [
       ['applied', 'Applications'],
       ['accepted', 'Accepted'],
       ['approved', 'Approved'],
+      ['approval_broken', 'Approvals Broken'],
       ['realised', 'Realised'],
+      ['realisation_broken', 'Realisations Broken'],
+      ['finished', 'Finished'],
+      ['completed', 'Completed'],
     ]) {
-      lines.push(makeLine(target, `expa_${key}_${stage}`, `${product} ${label}`, start, end))
+      lines.push(
+        makeLine(target, `expa_${key}_${stage}`, `${product} ${label}`, start, end, {
+          category: 'Exchange',
+          functionKeys: [key],
+          lowerIsBetter: stage.endsWith('_broken'),
+        }),
+      )
     }
     lines.push(
       makeLine(target, `expa_${key}_pt_open_app`, `${product} Process Time Open→App`, start, end, {
         lowerIsBetter: true,
         aggregation: 'average',
         unit: 'days',
+        category: 'Process times',
+        functionKeys: [key],
       }),
     )
   }
@@ -231,11 +292,19 @@ export function mockGvaReport(world: MockWorld, viewer: MockViewer, view: GvaVie
   const functions = functionsOf(world, target)
   const productivity: GvaGroup[] = functions.map((key) => {
     const lines = trackedMetrics(key).map(([metric, label]) =>
-      makeLine(target, metric, label, start, end, { noGoal: metric === 'ec_booked' }),
+      makeLine(target, metric, label, start, end, { noGoal: metric === 'ec_booked', category: categoryOf(metric) }),
     )
     const ratios = lines.filter((l) => !l.lowerIsBetter && l.gva !== null).map((l) => l.gva!)
     const score = ratios.length ? round2(ratios.reduce((a, b) => a + b, 0) / ratios.length) : null
-    return { functionId: key, functionKey: key, label: functionLabel(world, key), score, lines }
+    return {
+      functionId: key,
+      functionKey: key,
+      label: functionLabel(world, key),
+      score,
+      lines,
+      homeMetricKey: MOCK_HOME_DEFAULTS[key] ?? null,
+      chartGroup: mockChartGroup(key),
+    }
   })
   const performance = performanceLines(target, functions, start, end)
   return {
@@ -252,7 +321,15 @@ export function mockGvaReport(world: MockWorld, viewer: MockViewer, view: GvaVie
         ]
       : [],
     lastSyncedAt: `${end}T06:00:00Z`,
+    homeMetricKey: homeMetricOf(world, target),
   }
+}
+
+/** As the backend's `home_metric_key`: one function's default, none for LC and Australia. */
+function homeMetricOf(world: MockWorld, target: GvaTarget): string | null {
+  if (target.level === 'australia' || target.level === 'lc') return null
+  const functionKey = placeOf(world, target).functionKey
+  return functionKey ? (MOCK_HOME_DEFAULTS[functionKey] ?? null) : null
 }
 
 function lineFor(target: GvaTarget, metricKey: string, start: IsoDate, end: IsoDate): GvaLine {
@@ -274,12 +351,13 @@ export function mockGvaBreakdown(
   end: IsoDate,
 ): GvaBreakdown {
   const target = resolve(world, viewer, view)
+  refusePerformance(target, metricKey)
   const place = placeOf(world, target)
   const row = (child: GvaTarget | null, values: GvaTarget, headcount: number): GvaBreakdownRow => {
     const line = lineFor(values, metricKey, start, end)
     return { target: child, label: values.label, headcount, goal: line.goal, actual: line.actual, gva: line.gva, gap: line.gap }
   }
-  const performance = metricKey.startsWith('expa_')
+  const performance = isPerformance(metricKey)
   let level: GvaBreakdown['level'] = 'none'
   let rows: GvaBreakdownRow[] = []
   if (target.level === 'australia') {
@@ -330,9 +408,12 @@ export function mockGvaSeries(
   metricKey: string,
   start: IsoDate,
   end: IsoDate,
+  grain?: 'month',
 ): GvaSeries {
   const target = resolve(world, viewer, view)
-  const monthly = metricKey.includes('_pt_') || metricKey === 'expa_eoi'
+  refusePerformance(target, metricKey)
+  // Month by month when asked (Home's chart), or for numbers only known per month.
+  const monthly = grain === 'month' || metricKey.includes('_pt_') || metricKey === 'expa_eoi'
   const points = []
   let cursor = monthly ? dayjs(start).startOf('month') : dayjs(start).subtract((dayjs(start).day() + 6) % 7, 'day')
   while (!cursor.isAfter(dayjs(end))) {

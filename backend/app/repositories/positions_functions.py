@@ -30,7 +30,7 @@ from app.core.permissions import (
     PRESIDENTIAL_POSITIONS,
     TEAM_HOLDING_POSITIONS,
 )
-from app.models.org import Function, Position
+from app.models.org import ChartGroup, Function, Position
 
 # Positions that give access to the Admin console. Deactivating one is a way to
 # lock every admin out (docs/admin-lockout-recovery.md), so it isn't allowed here.
@@ -311,3 +311,13 @@ def set_function_active(
         diff={"active": {"before": not active, "after": active}},
     )
     return function
+
+
+def chart_group_of(session: Session, function_id: int) -> ChartGroup | None:
+    """The function's chart group (which metrics it may be charted with), or None when it
+    compares only within itself (docs/data-page.md, "Comparing metrics")."""
+    return session.execute(
+        select(ChartGroup)
+        .join(Function, Function.chart_group_id == ChartGroup.id)
+        .where(Function.id == function_id)
+    ).scalar_one_or_none()

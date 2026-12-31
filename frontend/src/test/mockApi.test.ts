@@ -439,3 +439,45 @@ describe('Data page (MVP step 5)', () => {
     await expect(api.getGva({}, '2026-09-01', TODAY)).rejects.toThrow()
   })
 })
+
+describe('Home (MVP step 7)', () => {
+  it("a member may open their own member view, but not someone else's", async () => {
+    const lcvp = await apiAs('lcvp')
+    const someoneElse = (await lcvp.getMe())!.memberships[0].id
+    const api = await apiAs('member')
+    const own = (await api.getMe())!.memberships[0].id
+    const report = await api.getGva({ level: 'member', membershipId: own }, '2026-09-01', TODAY)
+    expect(report.target.level).toBe('member')
+    expect(report.performance).toEqual([])
+    await expect(api.getGva({ level: 'member', membershipId: someoneElse }, '2026-09-01', TODAY)).rejects.toThrow()
+  })
+
+  it('a member view refuses EXPA numbers in the chart and the breakdown', async () => {
+    const api = await apiAs('member')
+    const own = { level: 'member' as const, membershipId: (await api.getMe())!.memberships[0].id }
+    await expect(api.getGvaSeries(own, 'expa_ogv_applied', '2026-09-01', TODAY)).rejects.toThrow()
+    await expect(api.getGvaBreakdown(own, 'expa_ogv_applied', '2026-09-01', TODAY)).rejects.toThrow()
+  })
+
+  it('a month-grain series has one point per month', async () => {
+    const api = await apiAs('lcvp')
+    const series = await api.getGvaSeries({}, 'initial_contact', '2026-04-01', TODAY, 'month')
+    expect(series.grain).toBe('month')
+    expect(series.points.map((p) => p.start)).toEqual([
+      '2026-04-01', '2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01',
+    ])
+    expect(series.points.at(-1)!.end).toBe(TODAY)
+  })
+
+  it("an exchange function's report names EC Sat as Home's metric, and has it", async () => {
+    const api = await apiAs('lcvp') // an oGV LCVP
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.homeMetricKey).toBe('ec_sat')
+    expect(report.productivity.flatMap((g) => g.lines).map((l) => l.metricKey)).toContain('ec_sat')
+  })
+
+  it('an LC report names no Home metric', async () => {
+    const api = await apiAs('lcp')
+    expect((await api.getGva({}, '2026-09-01', TODAY)).homeMetricKey).toBeNull()
+  })
+})

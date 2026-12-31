@@ -15,19 +15,21 @@ from sqlalchemy.orm import Session
 
 from app.models.attribute import Attribute, MetricAggregation
 from app.models.membership import Membership
+from app.models.org import ChartGroup
 from app.repositories.analytics import (
     Report,
     Target,
     breakdown,
     can_view,
     default_target,
+    home_metric_key,
     label,
     path,
     report,
     series,
 )
 from app.repositories.exchange import CountRow, replace_counts
-from app.repositories.kpi import set_metric_functions
+from app.repositories.kpi import set_home_chart_default, set_metric_functions
 from app.repositories.membership import build_membership_context
 from app.services.expa_analytics import ALL
 from tests.analytics_builder import NOV, Builder, build
@@ -245,6 +247,92 @@ def test_series_is_monthly_for_process_times(b: Builder) -> None:
     assert [(p[0], p[1]) for p in points] == [RANGE]
 
 
+def test_series_by_month_for_a_tracked_metric(b: Builder) -> None:
+    """Home's chart (step 7): a week crossing two months is split by days, as in the tables."""
+    dec, jan = date(2026, 12, 1), date(2027, 1, 1)
+    b.goal(b.ic, 31, function=b.ogv, month=dec)
+    b.goal(b.ic, 62, function=b.ogv, month=jan)
+    b.record(b.ic, b.m1, 7, date(2026, 12, 28))  # Mon 28 Dec - Sun 3 Jan: 4 days, then 3
+    grain, points = series(b.db, OGV(b), b.ic, dec, date(2027, 1, 31), grain="month")
+    assert grain == "month"
+    assert [(p[0], p[1]) for p in points] == [(dec, date(2026, 12, 31)), (jan, date(2027, 1, 31))]
+    assert points[0][2] == pytest.approx(4) and points[1][2] == pytest.approx(3)
+    assert points[0][3] == pytest.approx(31) and points[1][3] == pytest.approx(62)
+
+
+def test_series_month_points_add_up_to_the_range_total(b: Builder) -> None:
+    """For a tracked `sum` metric only: averages and EXPA totals (rounded per range) don't add."""
+    start, end = date(2026, 10, 1), date(2026, 11, 30)
+    _, points = series(b.db, MU(b), b.ic, start, end, grain="month")
+    line = next(
+        line for group in report(b.db, MU(b), start, end).productivity
+        for line in group.lines if line.metric.id == b.ic.id
+    )  # fmt: skip
+    assert sum(p[2] or 0 for p in points) == pytest.approx(line.actual)
+
+
+# --- The Home chart's metric (step 7) ----------------------------------------------
+
+
+def test_performance_lines_name_the_view_functions_that_use_them(b: Builder) -> None:
+    """Home's two-step metric picker files EXPA and SONA numbers under their functions,
+    following the catalog's links: `expa_ogv_applied` is linked to oGV only."""
+    r = _report(b, MU(b))
+    assert r.performance_functions[_line(r.performance, "expa_ogv_applied").metric.id] == [
+        b.ogv.key
+    ]
+
+
+def test_a_number_two_functions_use_is_filed_under_both(b: Builder) -> None:
+    opens = _metric(b.db, "expa_ogv_open", active=False, aggregation=MetricAggregation.SUM)
+    set_metric_functions(b.db, opens, [b.ogv.id, b.ogta.id])
+    r = _report(b, MU(b))
+    assert sorted(r.performance_functions[opens.id]) == sorted([b.ogv.key, b.ogta.key])
+
+
+def test_each_function_group_carries_its_chart_group(b: Builder) -> None:
+    """Home and the Data page use it to decide which metrics may share a chart."""
+    exchange = b.db.execute(select(ChartGroup).where(ChartGroup.key == "exchange")).scalar_one()
+    b.ogv.chart_group_id = exchange.id
+    b.db.flush()
+    r = _report(b, MU(b))
+    group = _group(r, b.ogv.id).chart_group
+    assert group is not None and (group.key, group.joins_any) == ("exchange", False)
+    assert _group(r, b.ogta.id).chart_group is None
+
+
+def test_each_function_group_names_its_home_metric(b: Builder) -> None:
+    """An LC view has no single default, but each of its functions does."""
+    set_home_chart_default(b.db, function_id=b.ogta.id, attribute=b.hr)
+    r = _report(b, MU(b))
+    assert _group(r, b.ogta.id).home_metric_key == "test_an_hr"
+    assert _group(r, b.ogv.id).home_metric_key is None
+
+
+def test_home_metric_is_the_functions_default(b: Builder) -> None:
+    set_home_chart_default(b.db, function_id=b.ogv.id, attribute=b.ic)
+    assert home_metric_key(b.db, OGV(b)) == "test_an_ic"
+
+
+def test_home_metric_for_team_and_member_views_follows_their_function(b: Builder) -> None:
+    set_home_chart_default(b.db, function_id=b.ogta.id, attribute=b.nps)
+    assert home_metric_key(b.db, Target("team", team_id=b.t2.id)) == "test_an_nps"
+    assert home_metric_key(b.db, Target("member", membership_id=b.m3.id)) == "test_an_nps"
+
+
+def test_home_metric_is_none_for_lc_and_australia(b: Builder) -> None:
+    set_home_chart_default(b.db, function_id=b.ogv.id, attribute=b.ic)
+    assert home_metric_key(b.db, MU(b)) is None
+    assert home_metric_key(b.db, Target("australia")) is None
+
+
+def test_home_metric_none_when_default_no_longer_usable(b: Builder) -> None:
+    set_home_chart_default(b.db, function_id=b.ogv.id, attribute=b.ic)
+    b.ic.active = False  # retired after it was made the default
+    b.db.flush()
+    assert home_metric_key(b.db, OGV(b)) is None
+
+
 # --- Who may view what --------------------------------------------------------------
 
 
@@ -269,9 +357,22 @@ def test_can_view_per_grant(b: Builder) -> None:
     assert not any(can_view(b.db, lcvp, t) for t in (OGTA(b), MU(b), t2, m3))
 
 
-def test_a_member_cannot_view_anything(b: Builder) -> None:
+def test_member_may_view_own_member_view(b: Builder) -> None:
+    """Home shows everyone their own numbers (step 7, H2)."""
     member = [build_membership_context(b.db, b.m1, as_of=NOV)]
-    assert not can_view(b.db, member, Target("member", membership_id=b.m1.id))
+    assert can_view(b.db, member, Target("member", membership_id=b.m1.id))
+
+
+def test_member_may_not_view_teammate_or_anything_wider(b: Builder) -> None:
+    member = [build_membership_context(b.db, b.m3, as_of=NOV)]  # m3 and m4 share T2
+    assert not can_view(b.db, member, Target("member", membership_id=b.m4.id))
+    assert not can_view(b.db, member, Target("team", team_id=b.t2.id))
+    assert not can_view(b.db, member, OGTA(b))
+
+
+def test_member_still_has_no_default_view(b: Builder) -> None:
+    """The Data page stays closed to members: no default view."""
+    assert default_target(b.db, [build_membership_context(b.db, b.m1, as_of=NOV)]) is None
 
 
 def test_a_target_that_does_not_exist_is_not_viewable_below_all_scope(b: Builder) -> None:

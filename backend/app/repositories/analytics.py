@@ -14,7 +14,7 @@ The formulas themselves (proration by days, GvA, GAP, the score) are in
 
 from collections import defaultdict
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
 
@@ -37,11 +37,11 @@ from app.core.weeks import weeks_between
 from app.models.attribute import Attribute, AttributeAppliesTo, MetricAggregation
 from app.models.kpi import KpiRecord
 from app.models.membership import Membership, Team, TeamMember
-from app.models.org import LC, Function, LCType, Term
+from app.models.org import LC, ChartGroup, Function, LCType, Term
 from app.models.person import Person
 from app.models.reporting import KpiGoal
 from app.repositories import exchange
-from app.repositories.kpi import metric_available_to, month_starts
+from app.repositories.kpi import metric_available_to, month_starts, resolve_home_chart_kpi
 
 Level = Literal["australia", "lc", "function", "team", "no_team", "member"]
 
@@ -418,7 +418,16 @@ def can_view(session: Session, contexts: Sequence[MembershipContext], target: Ta
     - `team`: their team and its members.
     A target that doesn't exist is only "viewable" with `all` scope, so the API can
     answer 404 to MC and 403 to everyone else: nobody can probe ids in other LCs.
+
+    Everyone may also see their **own** member view, whatever their grant. Home shows
+    each person their own numbers against their own goals (step 7, `docs/home-page.md`),
+    and seeing your own records is already allowed (`kpi_record` / `view` / `own`). An
+    ordinary member still has no Data page: `default_target` gives them no view.
     """
+    if target.level == "member" and any(
+        context.membership_id == target.membership_id for context in contexts
+    ):
+        return True
     facts = _facts(session, target)
     for context in contexts:
         scope = _scope(context)
@@ -547,6 +556,10 @@ class FunctionGroup:
     function: Function
     lines: list[GvaLine]
     score: float | None
+    # The metric Home's chart opens on when this function is picked (`home_chart_default`).
+    home_metric_key: str | None = None
+    # Which other functions' metrics may share a chart with this one's (None: only its own).
+    chart_group: ChartGroup | None = None
 
 
 @dataclass
@@ -556,6 +569,9 @@ class Report:
     performance: list[GvaLine]
     conversions: list[Conversion]
     last_synced_at: datetime | None
+    # Performance metric id -> keys of the view's functions that use it (catalog links),
+    # so Home's metric picker can file each EXPA or SONA number under its functions.
+    performance_functions: dict[int, list[str]] = field(default_factory=dict)
 
 
 def _line(metric: Attribute, goal: float | None, actual: float | None) -> GvaLine:
@@ -715,13 +731,30 @@ def report(session: Session, target: Target, start: date, end: date) -> Report:
             Row(line.metric.key, line.goal, line.actual, line.metric.lower_is_better)
             for line in group_lines
         ]
-        groups.append(FunctionGroup(function, group_lines, productivity_score(rows)))
+        default = resolve_home_chart_kpi(session, function_id=function.id, kpi_key=None)
+        chart_group = (
+            session.get(ChartGroup, function.chart_group_id) if function.chart_group_id else None
+        )
+        groups.append(
+            FunctionGroup(
+                function,
+                group_lines,
+                productivity_score(rows),
+                home_metric_key=default.key if default is not None else None,
+                chart_group=chart_group,
+            )
+        )
 
     performance: list[GvaLine] = []
+    performance_functions: dict[int, list[str]] = {}
     if target.level in ("australia", "lc", "function"):
         metrics = _performance_metrics(session, [f.id for f in functions])
         by_id = _performance_lines(session, _value_target(session, target), metrics, start, end)
         performance = [by_id[m.id] for m in metrics]
+        # One small query per function: an LC has at most ~17, and only Home reads this.
+        for function in functions:
+            for metric in _performance_metrics(session, [function.id]):
+                performance_functions.setdefault(metric.id, []).append(function.key)
 
     return Report(
         target=target,
@@ -729,6 +762,7 @@ def report(session: Session, target: Target, start: date, end: date) -> Report:
         performance=performance,
         conversions=conversions({line.metric.key: line.actual for line in performance}),
         last_synced_at=exchange.last_synced_at(session),
+        performance_functions=performance_functions,
     )
 
 
@@ -877,16 +911,24 @@ def _periods(start: date, end: date, monthly: bool) -> list[tuple[date, date]]:
 
 
 def series(
-    session: Session, target: Target, metric: Attribute, start: date, end: date
+    session: Session,
+    target: Target,
+    metric: Attribute,
+    start: date,
+    end: date,
+    grain: Literal["auto", "month"] = "auto",
 ) -> tuple[Literal["week", "month"], list[Point]]:
     """One metric week by week (actual and goal) for the chart.
 
     Each week is clipped to the range and uses the same rules as the tables, so the
     points add up to the range's total. EXPA numbers stored per month (sign-ups,
     process times) come month by month instead.
+
+    `grain="month"` cuts any metric by calendar month (Home's chart, step 7). A week
+    that crosses two months is split by days, exactly as the tables split it.
     """
     source = exchange.EXPA_METRIC_SOURCES.get(metric.key)
-    monthly = isinstance(source, exchange.MonthlySource)
+    monthly = grain == "month" or isinstance(source, exchange.MonthlySource)
     periods = _periods(start, end, monthly)
     values_target = _value_target(session, target) if is_performance(metric) else target
 
@@ -903,6 +945,23 @@ def series(
         goal = prorate_goal(goals, metric.aggregation, first, last)
         points.append((first, last, actual, goal))
     return ("month" if monthly else "week"), points
+
+
+def home_metric_key(session: Session, target: Target) -> str | None:
+    """The metric Home's chart opens on for this view (step 7, `docs/home-page.md`).
+
+    Function, team and member views have one function, so they use its default from
+    `home_chart_default` (data, not code: an admin can change it). The check that the
+    default is still active and usable lives in `resolve_home_chart_kpi`. LC and
+    Australia views span every function, so there is no single default: None.
+    """
+    if target.level not in ("function", "team", "member"):
+        return None
+    facts = _facts(session, target)
+    if facts is None or facts.function_id is None:
+        return None
+    metric = resolve_home_chart_kpi(session, function_id=facts.function_id, kpi_key=None)
+    return metric.key if metric is not None else None
 
 
 def breakdown_line(

@@ -321,8 +321,14 @@ Monash `610`, UTS `2852`, UWA `671`, Murdoch `3909`. EXPA also has an office cal
 **Goal:** after sign-in, everyone sees a summary for **their own function**, scoped to
 what they're allowed to see.
 
-**Already built:** `GET /api/v1/home/chart` (one KPI by month, default per function,
-optional picker, spec in `docs/home-chart.md`). `HomePage.tsx` doesn't draw it yet.
+**Built in step 7 (2026-12-30).** What Home shows and why: `docs/home-page.md`. It reads
+the Data page's endpoints; the first `GET /api/v1/home/chart` was removed. The table and
+rules below are the original plan, kept for history.
+
+**Added after step 7 (Tech Lead, 2026-12-31):** the Metrics field takes several metrics,
+up to 8 on one chart, on Home and the Data page. Same unit only; the Exchange and Partnerships funnels
+stay apart. Rules: `docs/data-page.md`, "Comparing metrics". It wasn't in the MVP plan;
+the Tech Lead asked for it.
 
 **Demo layout** (same blocks for everyone; content follows function and scope):
 
@@ -333,13 +339,13 @@ optional picker, spec in `docs/home-chart.md`). `HomePage.tsx` doesn't draw it y
 | Exchange snapshot | **Cut first if short.** For exchange functions, presidents and MC: this month's applied → approved → realised |
 
 **Rules:** presidents (`president` function) see the whole LC; MC sees all LCs. This
-answers home-chart.md question 4 for the demo. A viewer with no data sees 0 / "No data
-exists".
+answers home-chart.md question 4 for the demo. A viewer with no data sees "–" (as on the
+Data page), not 0.
 
 **To build:** wire the chart and the tiles in `HomePage.tsx`. The tiles call the Data
 page's GvA endpoint for the current month, so there's no new endpoint.
 
-**Estimate:** 1 h (step 7)
+**Estimate:** 1 h (step 7). History: there has been no hour budget since 2026-12-22.
 
 ---
 
@@ -453,6 +459,11 @@ functions.
 ---
 
 ## 9. SONA (governance)
+
+> **Moved out of the MVP (Tech Lead, 2026-12-30):** SONA is deferred to a later stage,
+> possibly v2. The design below is kept for when it is picked up. Until then the
+> LC-level numbers it would have supplied (revenue, HR size, contracts, MoUs) have no
+> way in; see step 6.
 
 **What SONA is** (Tech Lead, 2026-12-08): a **monthly form** each LC's leaders fill in.
 
@@ -609,7 +620,7 @@ These are in the spec's MVP but not in this demo. They are cut, not dropped:
 
 - `permission_matrix` as a DB table and its editing screen. The baseline stays in code
   (`app/core/permissions.py`) for the demo.
-- Report generator, NAMs / MTR. (SONA is in, section 9.)
+- Report generator, NAMs / MTR, and SONA (section 9; moved out 2026-12-30).
 - CSV import UI, sheet importer, team grid entry.
 - Editing which functions see a metric, and a metric's aggregation, in the Admin console
   (seeded only). MC entering LC goals in the app (they come from the goal sheet import).
@@ -983,7 +994,10 @@ Lead, 2026-12-29):
 
 ---
 
-### Step 6: SONA (6 h)
+### Step 6: SONA (6 h) — moved out of the MVP (2026-12-30)
+
+Deferred to a later stage, possibly v2 (Tech Lead). The tasks stay here as the starting
+point for that work. Nothing below is built.
 
 - [ ] **6.1 SONA schema** (1 h)
   - `sona_question`, `sona_submission`, `sona_answer` as in section 9. Unique submission
@@ -1013,11 +1027,16 @@ Lead, 2026-12-29):
 
 ---
 
-### Step 7: Home (1 h)
+### Step 7: Home (1 h, history) — done 2026-12-30
 
-- [ ] **7.1** `HomePage.tsx`: GvA tiles for this month (5.1) and the existing home chart
-  (its monthly totals split weeks that cross a month by days, as 5.1 does).
-  Then the exchange snapshot if time is left.
+- [x] **7.1** `HomePage.tsx`: GvA tiles for a chosen month, the exchange snapshot and a
+  6- or 12-month chart, all from the Data page's endpoints (`docs/home-page.md`).
+  - Tech Lead, 2026-12-30:
+    - the chart uses the Data page's series, and the old Home chart endpoint is retired;
+    - members see their own numbers;
+    - the chart covers the last 6 months, or 12, month by month, and a month can be
+      picked;
+    - the exchange snapshot is in.
 
 ---
 
@@ -1039,10 +1058,9 @@ Lead, 2026-12-29):
 1. Sign in as the MU oGV LCVP. Home shows this month's GvA and the oGV chart.
 2. Tracking: enter last week's numbers. Data: the week updates GvA.
 3. Data: the oGV performance table, real EXPA numbers against goal.
-4. SONA: the form with this month's numbers beside the questions. Submit.
-5. Switch to the MU LCP: the whole LC, every function's Productivity Score.
-6. Switch to an MCVP: Australia-wide, the MU vs USYD breakdown, the compiled SONA for oGV.
-7. Membership: add a member as MU LCP. Show that the MC can add to any LC.
+4. Switch to the MU LCP: the whole LC, every function's Productivity Score.
+5. Switch to an MCVP: Australia-wide, the MU vs USYD breakdown.
+6. Membership: add a member as MU LCP. Show that the MC can add to any LC.
 
 ---
 
@@ -1050,6 +1068,6 @@ Lead, 2026-12-29):
 
 | What | From | Blocks |
 |---|---|---|
-| Real SONA questions (network, per function, LCP) | OD / MCVPs | 6.2 (placeholders until then) |
+| Real SONA questions (network, per function, LCP) | OD / MCVPs | SONA, when it is picked up (moved out 2026-12-30) |
 | Invalidating the tokens in the Apps Script | Tech Lead | Nothing, but do it now |
 | Demo host and its https callback on the EXPA app | Tech Lead | 8.1 |

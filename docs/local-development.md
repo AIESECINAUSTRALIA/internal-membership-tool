@@ -325,9 +325,7 @@ takes about 10 seconds. Details: `docs/data-model.md`, "The demo seed".
   already there.
 - To see it, use the local dev sign-in (`DEV_LOGIN_ENABLED=true`, `VITE_AUTH_MODE=dev`;
   `docs/auth.md`, "Local dev sign-in") and pick **Hana Hart**, MU's oGV LCVP. The
-  Members pages, Profile, Tracking and the Data page show the demo. The Home chart still
-  draws from the mock until step 7 wires it (the backend's `GET /api/v1/home/chart`
-  already answers with demo data).
+  Members pages, Profile, Tracking, the Data page and Home show the demo.
 - **Exchange numbers are made up** too, so the Data page works without an EXPA token:
   weekly funnel counts and monthly sign-ups and process times for each LC, with the
   MC row as their sum. They're only added when no EXPA numbers are stored at all, so

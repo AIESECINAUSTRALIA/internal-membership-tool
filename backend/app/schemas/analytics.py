@@ -34,6 +34,17 @@ class LineOut(BaseModel):
     actual: float | None
     gva: float | None
     gap: float | None
+    # The catalog heading (Outreach, Exchange, Process times…), for Home's metric picker.
+    category: str | None
+    # EXPA and SONA lines: the view's functions that use the number. Empty for tracked
+    # lines, which already sit in their function's group.
+    functionKeys: list[str]
+
+
+class ChartGroupOut(BaseModel):
+    key: str
+    # True for Marketing: it may join either sales funnel (Exchange or Partnerships).
+    joinsAny: bool
 
 
 class GroupOut(BaseModel):
@@ -44,6 +55,10 @@ class GroupOut(BaseModel):
     label: str
     score: float | None
     lines: list[LineOut]
+    # The metric Home's chart opens on when this function is picked, or None.
+    homeMetricKey: str | None
+    # Which metrics may share a chart with this function's (docs/data-page.md), or None.
+    chartGroup: ChartGroupOut | None
 
 
 class ConversionOut(BaseModel):
@@ -64,6 +79,8 @@ class GvaReportOut(BaseModel):
     conversions: list[ConversionOut]
     # When EXPA numbers were last synced; None if never.
     lastSyncedAt: datetime | None
+    # The metric Home's chart opens on (step 7): the view's function default, or None.
+    homeMetricKey: str | None
 
 
 class BreakdownRowOut(BaseModel):

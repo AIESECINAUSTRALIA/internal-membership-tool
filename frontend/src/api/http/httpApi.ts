@@ -234,7 +234,6 @@ function toActionResult(result: { status?: string; message?: string }): ActionRe
   return { status: 'ok' }
 }
 
-/** A goal target as query parameters: the level, its LC and the one id it needs. */
 /** The Data page's query: the range, then only the view's ids that are set. */
 function gvaParams(view: GvaView, start: IsoDate, end: IsoDate, metricKey?: string): string {
   const params = new URLSearchParams({ start, end })
@@ -269,6 +268,7 @@ function gvaTarget(target: WireTarget): GvaTarget {
   }
 }
 
+/** A goal target as query parameters: the level, its LC and the one id it needs. */
 function goalTargetParams(target: GoalTarget): Record<string, string> {
   const params: Record<string, string> = { level: target.level, lcId: target.lcId }
   if (target.level === 'function') params.functionId = target.functionId
@@ -586,8 +586,9 @@ export function createHttpApi(options: HttpApiOptions): Api {
       return { ...body, rows: body.rows.map((row) => ({ ...row, target: row.target ? gvaTarget(row.target) : null })) }
     },
 
-    async getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaSeries> {
-      return http.get<GvaSeries>(`/api/v1/analytics/series?${gvaParams(view, start, end, metricKey)}`)
+    async getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate, grain?: 'month'): Promise<GvaSeries> {
+      const query = gvaParams(view, start, end, metricKey) + (grain ? `&grain=${grain}` : '')
+      return http.get<GvaSeries>(`/api/v1/analytics/series?${query}`)
     },
 
     async getExchangePeople(start: IsoDate, end: IsoDate): Promise<ExchangePeople> {

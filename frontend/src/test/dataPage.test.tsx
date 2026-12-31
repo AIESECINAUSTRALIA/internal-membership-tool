@@ -26,6 +26,7 @@ const MU = target('lc', 'MU', '7')
 const line = (key: string, label: string, goal: number | null, actual: number | null, extra: Partial<GvaLine> = {}): GvaLine => ({
   metricKey: key, label, unit: 'count', aggregation: 'sum', lowerIsBetter: false, goal, actual,
   gva: goal && actual !== null && goal > 0 ? actual / goal : null, gap: goal !== null && actual !== null ? actual - goal : null,
+  category: null, functionKeys: [],
   ...extra,
 })
 
@@ -36,13 +37,13 @@ const REPORT: GvaReport = {
   path: [AUSTRALIA, MU],
   productivity: [
     {
-      functionId: '5', functionKey: 'ogv', label: 'oGV', score: 0.9,
+      functionId: '5', functionKey: 'ogv', label: 'oGV', score: 0.9, homeMetricKey: null, chartGroup: null,
       lines: [
         line('initial_contact', 'Initial Contact', 10, 13),
         line('event_nps', 'Event NPS', null, null, { aggregation: 'average' }),
       ],
     },
-    { functionId: '6', functionKey: 'bnm', label: 'BnM', score: null, lines: [line('posts_created', 'Posts Created', 5, 2)] },
+    { functionId: '6', functionKey: 'bnm', label: 'BnM', score: null, homeMetricKey: null, chartGroup: null, lines: [line('posts_created', 'Posts Created', 5, 2)] },
   ],
   performance: [
     line('expa_ogv_applied', 'oGV Applications', 20, 15),
@@ -50,6 +51,7 @@ const REPORT: GvaReport = {
   ],
   conversions: [{ product: 'ogv', fromStage: 'applied', toStage: 'accepted', rate: 0.5 }],
   lastSyncedAt: '2026-12-29T06:00:00Z',
+  homeMetricKey: null,
 }
 
 async function setup(overrides: Partial<Api> = {}) {

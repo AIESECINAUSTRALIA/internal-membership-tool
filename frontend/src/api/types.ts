@@ -351,25 +351,7 @@ export interface CorrectDetailsInput {
 // Homepage (§2A.4)
 // ---------------------------------------------------------------------------
 
-/** A KPI the homepage chart can plot. */
-export interface KpiRef {
-  key: string
-  label: string
-  unit: string | null
-}
-
-/** Shape and rules: docs/home-chart.md. */
-export interface HomeChart {
-  scope: ChartScope
-  /** The KPI plotted: the one asked for, else the function's default. Null when neither exists. */
-  kpi: KpiRef | null
-  /** What the viewer may pick instead: their function's KPIs plus shared ones. */
-  availableKpis: KpiRef[]
-  title: string
-  period: 'monthly'
-  /** `month` is "YYYY-MM". Empty when there is no KPI or no record: the UI says "No data exists". */
-  points: { month: string; value: number }[]
-}
+// Home reads the Data page's endpoints (`getGva`, `getGvaSeries`): docs/home-page.md.
 
 // ---------------------------------------------------------------------------
 // Admin console (§2A.2, §1.5). Separate area, own sign-in, gated on `admin_console`.
@@ -716,10 +698,6 @@ export interface Api {
   /** "Edit details": fix a mistake in position, function or dates (§2A.5). */
   correctMemberDetails(membershipId: string, changes: CorrectDetailsInput): Promise<ActionResult>
 
-  // Homepage
-  /** `kpiKey` picks a KPI; omit it for the function default. Never changes whose data. */
-  getHomeChart(kpiKey?: string): Promise<HomeChart>
-
   // Tracking (§2A.6). Reads throw when the membership or team can't be seen; writes
   // never throw, a failure comes back as a rejection.
   /** `weeks` weeks (default 6) ending with the week holding `end` (default today). */
@@ -745,7 +723,8 @@ export interface Api {
   // "my default view" (MC: Australia, LCP: their LC, LCVP/TL: their function).
   getGva(view: GvaView, start: IsoDate, end: IsoDate): Promise<GvaReport>
   getGvaBreakdown(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaBreakdown>
-  getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaSeries>
+  /** `grain: 'month'` gives month by month for any metric (Home's chart). */
+  getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate, grain?: 'month'): Promise<GvaSeries>
   /** Unique people per product and stage, asked from EXPA live; rejects (503) when EXPA can't answer. */
   getExchangePeople(start: IsoDate, end: IsoDate): Promise<ExchangePeople>
 
@@ -837,6 +816,11 @@ export interface GvaLine {
   actual: number | null
   gva: number | null
   gap: number | null
+  /** The catalog heading (Outreach, Exchange, Process times…), for Home's metric picker. */
+  category: string | null
+  /** EXPA and SONA lines: the view's functions that use the number. Empty for tracked
+   * lines, which sit in their function's group. */
+  functionKeys: string[]
 }
 
 /** One function's productivity table. `score` is the Productivity Score (a ratio). */
@@ -846,6 +830,19 @@ export interface GvaGroup {
   label: string
   score: number | null
   lines: GvaLine[]
+  /** The metric Home's chart opens on when this function is picked, or null. */
+  homeMetricKey: string | null
+  /** Which metrics may share a chart with this function's (docs/data-page.md); null: only its own. */
+  chartGroup: ChartGroup | null
+}
+
+/**
+ * A function's chart group. Exchange and Partnerships are separate sales funnels;
+ * `joinsAny` (Marketing) may be compared with either.
+ */
+export interface ChartGroup {
+  key: string
+  joinsAny: boolean
 }
 
 export interface GvaConversion {
@@ -866,6 +863,9 @@ export interface GvaReport {
   conversions: GvaConversion[]
   /** When EXPA numbers were last synced; null if never. */
   lastSyncedAt: string | null
+  /** The metric Home's chart opens on: the view's function default, null for LC and
+   * Australia views (step 7, docs/home-page.md). */
+  homeMetricKey: string | null
 }
 
 export interface GvaBreakdownRow {
