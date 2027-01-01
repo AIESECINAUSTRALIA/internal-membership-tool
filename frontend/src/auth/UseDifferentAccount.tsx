@@ -10,19 +10,24 @@ export const EXPA_STILL_SIGNED_IN =
 /**
  * "Use a different account", under the sign-in button (docs/auth.md, "Signing out").
  *
- * For when the browser is still signed in to EXPA as someone else: "Sign in with EXPA"
- * would let that person straight in. "Sign out" normally takes care of it, but not if the
- * browser blocked its window, or if they signed in to EXPA on another site. EXPA can't send
- * people back here afterwards, so it opens in a new tab and this page says what to do.
+ * "Sign out" normally signs people out of EXPA too, so this only shows when that can't have
+ * happened, and "Sign in with EXPA" would pick the same account again:
+ *
+ * - the browser blocked the sign-out window, or
+ * - EXPA signed them in but we refused the account (`signInFailed`), so they never got in
+ *   and have no "Sign out" button.
+ *
+ * It opens in a new tab, because we can't rely on EXPA to send people back here.
  *
  * Shows nothing with mock or local dev sign-in, which don't use EXPA accounts.
  */
-export function UseDifferentAccount() {
+export function UseDifferentAccount({ signInFailed }: { signInFailed: boolean }) {
   const { expaSignOutUrl } = useApi()
   const [opened, setOpened] = useState(false)
   const { expaStillSignedIn } = useAuth()
 
-  if (!expaSignOutUrl) {
+  const needed = signInFailed || expaStillSignedIn
+  if (!expaSignOutUrl || !needed) {
     return null
   }
 

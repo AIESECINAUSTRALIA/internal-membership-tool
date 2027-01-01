@@ -642,7 +642,7 @@ describe('signing out of EXPA too', () => {
   /** Stands in for the small window. Like a real one, its address can't be read once it
    * shows another site, which is how the app knows EXPA has answered. */
   function fakeWindow() {
-    const state = { onExpa: false }
+    const state = { onExpa: false, address: 'about:blank' }
     const fake = {
       close: vi.fn(),
       closed: false,
@@ -651,13 +651,18 @@ describe('signing out of EXPA too', () => {
         replace: vi.fn(),
         get href() {
           if (state.onExpa) throw new DOMException('cross-origin', 'SecurityError')
-          return 'about:blank'
+          return state.address
         },
       },
     }
     const open = vi.spyOn(window, 'open').mockReturnValue(fake as unknown as Window)
     onTestFinished(() => open.mockRestore())
-    return { fake, open, expaAnswers: () => (state.onExpa = true) }
+    return {
+      fake,
+      open,
+      expaAnswers: () => (state.onExpa = true),
+      showsOurPage: (address: string) => (state.address = address),
+    }
   }
 
   const clickSignOut = async () => {
@@ -678,6 +683,27 @@ describe('signing out of EXPA too', () => {
     expaAnswers()
     await waitFor(() => expect(fake.close).toHaveBeenCalled())
     expect(screen.queryByText(EXPA_STILL_SIGNED_IN)).toBeNull()
+  })
+
+  it('closes the window when EXPA sends it back to our own site', async () => {
+    const { fake, showsOurPage } = fakeWindow()
+    renderApp({ signedIn: true })
+    await clickSignOut()
+    await screen.findByRole('button', { name: 'Sign in with EXPA' })
+
+    showsOurPage(`${window.location.origin}/sign-in`)
+    await waitFor(() => expect(fake.close).toHaveBeenCalled())
+  })
+
+  it('leaves the window open when our own sign-out address shows an error', async () => {
+    const { fake, showsOurPage } = fakeWindow()
+    renderApp({ signedIn: true })
+    await clickSignOut()
+    await screen.findByRole('button', { name: 'Sign in with EXPA' })
+
+    showsOurPage('http://api.test/api/v1/auth/expa-sign-out')
+    await new Promise((resolve) => setTimeout(resolve, 350)) // a few checks go by
+    expect(fake.close).not.toHaveBeenCalled()
   })
 
   it('leaves EXPA alone when our own sign-out fails', async () => {
@@ -702,8 +728,17 @@ describe('signing out of EXPA too', () => {
 })
 
 describe('Use a different account', () => {
-  it.each(['/sign-in', '/admin/sign-in'])('signs out of EXPA in a new tab, from %s', async (path) => {
+  const signInPages = ['/sign-in', '/admin/sign-in']
+
+  it.each(signInPages)('is not on the normal sign-in page %s', async (path) => {
     renderApp({}, path)
+
+    await screen.findByRole('button', { name: 'Sign in with EXPA' })
+    expect(screen.queryByRole('link', { name: /Use a different account/ })).toBeNull()
+  })
+
+  it.each(signInPages)('signs out of EXPA in a new tab, after a failed sign-in on %s', async (path) => {
+    renderApp({}, `${path}?error=not_allocated`)
 
     const link = await screen.findByRole('link', { name: /Use a different account/ })
     expect(link).toHaveAttribute('href', 'http://api.test/api/v1/auth/expa-sign-out')

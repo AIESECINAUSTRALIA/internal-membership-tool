@@ -70,7 +70,7 @@ export function SignInPage() {
           {expa ? 'Sign in with EXPA' : 'Sign in'}
         </Button>
       )}
-      <UseDifferentAccount />
+      <UseDifferentAccount signInFailed={callbackError !== null} />
       <Typography color="text.secondary" sx={{ mt: 3, textWrap: 'balance' }}>
         New here? Someone in your EB or MC needs to add you first.
       </Typography>

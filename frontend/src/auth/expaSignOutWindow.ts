@@ -3,8 +3,8 @@
  * (docs/auth.md, "Signing out").
  *
  * Why a window: EXPA only signs someone out when the browser visits its sign-out page,
- * and that page can't send them back to us. Loading it hidden inside our page doesn't work
- * either, because browsers then hold back EXPA's cookie.
+ * and we can't rely on that page to send them back to us. Loading it hidden inside our page
+ * doesn't work either, because browsers then hold back EXPA's cookie.
  */
 
 const CHECK_EVERY_MS = 100
@@ -29,7 +29,7 @@ export function signOutOfExpaIn(popup: Window, url: string): void {
   const timer = window.setInterval(() => {
     if (popup.closed) {
       window.clearInterval(timer)
-    } else if (showsAnotherSite(popup)) {
+    } else if (expaHasAnswered(popup, url)) {
       window.clearInterval(timer)
       popup.close()
     } else if (performance.now() - startedAt > GIVE_UP_AFTER_MS) {
@@ -39,12 +39,20 @@ export function signOutOfExpaIn(popup: Window, url: string): void {
   }, CHECK_EVERY_MS)
 }
 
-/** Browsers refuse to say which address a window is on once it shows another site. Here
- * that means EXPA's page has arrived, so the sign-out is done. */
-function showsAnotherSite(popup: Window): boolean {
+/**
+ * True once EXPA has answered. Until then the window is blank. Afterwards it shows one of:
+ *
+ * - EXPA's site. Browsers refuse to tell us another site's address, so reading it fails.
+ * - Our own site, because EXPA can send the window back to us after signing out.
+ *
+ * If it shows our sign-out address instead, our backend failed before reaching EXPA. That
+ * isn't finished, so the window stays open.
+ */
+function expaHasAnswered(popup: Window, signOutUrl: string): boolean {
+  const signOutAddress = new URL(signOutUrl, window.location.href).href
   try {
-    void popup.location.href
-    return false
+    const address = popup.location.href
+    return address !== 'about:blank' && address !== signOutAddress
   } catch {
     return true
   }

@@ -84,7 +84,7 @@ export function AdminSignInPage() {
           {expa ? 'Sign in with EXPA' : 'Sign in'}
         </Button>
       )}
-      <UseDifferentAccount />
+      <UseDifferentAccount signInFailed={callbackError !== null} />
     </AuthLayout>
   )
 }
