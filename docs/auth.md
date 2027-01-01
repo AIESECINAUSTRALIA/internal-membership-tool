@@ -368,20 +368,31 @@ on 2027-01-01:
 | Sign out, then the Back button shows no private page | Pass |
 | Another email domain, or no current membership | Automated tests only |
 
-### Switching accounts
+### Signing out
 
-**Signing out of this app doesn't sign you out of EXPA.** It ends our session, but the browser
-is still signed in to EXPA, so "Sign in with EXPA" lets the same person straight back in
-without asking for a password.
+**Staying signed in:** reloading or closing the page doesn't sign anyone out. Our session
+lasts until it expires (`SESSION_TTL_HOURS`) or they choose **Sign out**.
 
-To sign in as someone else, or before leaving a shared computer, choose **Use a different
-account** on the sign-in page (`frontend/src/auth/UseDifferentAccount.tsx`). It opens
-`GET /api/v1/auth/expa-sign-out`, which goes to EXPA's own sign-out page
-(`/users/sign_out`). EXPA can't send people back to us from there, so it opens in a new tab.
-We found that address by trying it (2027-01-01). EXPA's developer guides don't mention it, so
-check it first if switching accounts stops working.
+**Sign out** ends two sessions (Tech Lead decision, 2027-01-01):
 
-If someone used EXPA's Google button, Google may still remember them too.
+1. **Ours**, with `POST /api/v1/auth/logout`.
+2. **EXPA's**, in a small window that opens and closes by itself
+   (`frontend/src/auth/expaSignOutWindow.ts`). Without this, "Sign in with EXPA" would let
+   the next person at the same computer in as them, without a password. It also signs them
+   out of other AIESEC sites that use the same EXPA login in that browser.
+
+The window goes to `GET /api/v1/auth/expa-sign-out`, which sends it to EXPA's own sign-out page
+(`/users/sign_out`). It has to be a window: EXPA can't send people back to us, and browsers
+hold back EXPA's cookie if its page is loaded hidden inside ours.
+
+**If the browser blocks the window,** the person is signed out of our app only. The sign-in page
+says so, and **Use a different account** there does the EXPA part in a new tab
+(`frontend/src/auth/UseDifferentAccount.tsx`). That link is also for anyone who finds the
+browser already signed in to EXPA as someone else.
+
+**If this stops working,** check EXPA's sign-out address first. We found it by trying it, and
+EXPA's developer guides don't mention it. If someone used EXPA's Google button, Google may
+still remember them too.
 
 ## Mock mode vs real sign-in
 

@@ -27,6 +27,8 @@ export interface AuthState {
   /** Throws if the backend could not end the session: use `useSignOut`, which shows
    * an error instead of silently leaving the person signed in. */
   signOut: () => Promise<void>
+  /** Signed out here, but the browser blocked the window that signs people out of EXPA. */
+  expaStillSignedIn: boolean
   /** Replace `me` after an edit, so every page sees the new values. */
   setMe: (me: Me) => void
 }
