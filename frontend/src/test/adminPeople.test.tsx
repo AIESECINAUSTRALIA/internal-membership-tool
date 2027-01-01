@@ -6,7 +6,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import dayjs from 'dayjs'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
 import { AppProviders } from '../AppProviders'
@@ -379,13 +379,6 @@ describe('the People and Memberships screens', () => {
   })
 
   it('opens a person’s memberships from People, and ends one', async () => {
-    // A fixed day in the middle of a term. On the real date this failed on 31 December and
-    // 1 January, when the membership ends or starts today. Only the date is faked, so
-    // waiting for the page still works.
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-15T12:00:00') })
-    onTestFinished(() => {
-      vi.useRealTimers()
-    })
     await renderAt('/admin/people')
     await chooseAction(await peopleTable(), SAM, 'Manage memberships')
 
