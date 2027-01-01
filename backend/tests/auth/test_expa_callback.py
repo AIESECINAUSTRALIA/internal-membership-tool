@@ -649,8 +649,8 @@ def test_wrong_match_fixed_by_email_correction_then_unlink(
     _assert_sign_in_error(response, "not_allocated")
 
 
-def test_use_a_different_account_goes_to_expas_sign_out(client: TestClient) -> None:
-    """Signing out of our app leaves the browser signed in to EXPA (docs/auth.md)."""
+def test_expa_sign_out_goes_to_expas_sign_out_page(client: TestClient) -> None:
+    """Ending our session leaves the browser signed in to EXPA (docs/auth.md)."""
     response = client.get("/api/v1/auth/expa-sign-out", follow_redirects=False)
 
     expected = get_settings().expa_auth_url.rstrip("/") + "/users/sign_out"

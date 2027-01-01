@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { useAuth } from '../auth/authContext'
 import { DevPersonaList } from '../auth/DevPersonaList'
+import { LeavingForExpa } from '../auth/LeavingForExpa'
 import { SIGN_IN_START_FAILED, signInErrorMessage } from '../auth/signInErrors'
 import { UseDifferentAccount } from '../auth/UseDifferentAccount'
 import { AuthLayout } from '../layout/AuthLayout'
@@ -25,7 +26,7 @@ import { AuthLayout } from '../layout/AuthLayout'
  * forwards the `?error=` from `/sign-in`.
  */
 export function AdminSignInPage() {
-  const { signIn, error } = useAuth()
+  const { signIn, error, leavingForExpa } = useAuth()
   const { signInMethod } = useApi()
   const expa = signInMethod === 'expa'
   const dev = signInMethod === 'dev'
@@ -71,7 +72,9 @@ export function AdminSignInPage() {
           {message}
         </Alert>
       )}
-      {dev ? (
+      {leavingForExpa ? (
+        <LeavingForExpa />
+      ) : dev ? (
         <DevPersonaList busy={busy} onPick={(email) => handleSignIn(email)} />
       ) : (
         <Button
@@ -84,7 +87,7 @@ export function AdminSignInPage() {
           {expa ? 'Sign in with EXPA' : 'Sign in'}
         </Button>
       )}
-      <UseDifferentAccount signInFailed={callbackError !== null} />
+      {!leavingForExpa && <UseDifferentAccount signInFailed={callbackError !== null} />}
     </AuthLayout>
   )
 }

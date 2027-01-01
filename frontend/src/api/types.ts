@@ -666,8 +666,9 @@ export interface Api {
    * (api/devSession.ts); unset means the development placeholder (the mock). The
    * sign-in page shows the matching buttons (§2A.3). */
   readonly signInMethod?: 'mock' | 'expa' | 'dev'
-  /** Where to sign out of EXPA itself, to switch accounts. Only set for real sign-in. */
-  readonly expaSignOutUrl?: string
+  /** Leaves the app to sign out of EXPA itself; EXPA then sends the browser back.
+   * Call `signOut` first to end our own session. Only set for real sign-in. */
+  signOutOfExpa?(): void
   /** Mock: signs in as a persona. EXPA: leaves for EXPA's sign-in page (§2A.3, §9).
    * Dev: signs in as the seeded person with this email (`asEmail` is required). */
   signIn(asEmail?: string): Promise<void>

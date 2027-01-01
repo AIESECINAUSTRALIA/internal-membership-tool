@@ -375,29 +375,34 @@ lasts until it expires (`SESSION_TTL_HOURS`) or they choose **Sign out**.
 
 **Sign out** ends two sessions (Tech Lead decision, 2027-01-01):
 
-1. **Ours**, with `POST /api/v1/auth/logout`.
-2. **EXPA's**, in a small window that opens and closes by itself
-   (`frontend/src/auth/expaSignOutWindow.ts`). Without this, "Sign in with EXPA" would let
-   the next person at the same computer in as them, without a password. It also signs them
-   out of other AIESEC sites that use the same EXPA login in that browser.
+1. **Ours**, with `POST /api/v1/auth/logout`. If this fails, the person stays signed in and sees
+   an error.
+2. **EXPA's**. The sign-in page shows "Signing you out…" and the whole page goes to
+   `GET /api/v1/auth/expa-sign-out`, which forwards to EXPA's own sign-out page
+   (`/users/sign_out`). EXPA sends the browser back to our site, and the sign-in page appears.
 
-The window goes to `GET /api/v1/auth/expa-sign-out`, which sends it to EXPA's own sign-out page
-(`/users/sign_out`). It has to be a window: we can't rely on EXPA to send people back to us, and
-browsers hold back EXPA's cookie if its page is loaded hidden inside ours.
+Without the second step, "Sign in with EXPA" would let the next person at the same computer in as
+them, without a password. It also signs them out of other AIESEC sites that use the same EXPA login
+in that browser.
 
-Once EXPA has answered, the window shows either EXPA's site or **our own sign-in page** (seen on
-dev, 2027-01-02). Our app closes it in both cases. If it stays open, EXPA didn't answer within
-15 seconds or our backend returned an error, and the window shows which.
+The code is `frontend/src/auth/LeavingForExpa.tsx`. EXPA always returns people to the main site, so
+for someone leaving the Admin console we write that down first, and `ResumeSignIn.tsx` takes them
+back to `/admin/sign-in`.
 
-**If the browser blocks the window,** the person is signed out of our app only. The sign-in page
-says so, and **Use a different account** there does the EXPA part in a new tab
-(`frontend/src/auth/UseDifferentAccount.tsx`). That link also appears after a failed sign-in, for
-someone whose browser picked the wrong EXPA account. The normal sign-in page doesn't show it: if
-you find yourself in someone else's account, choose **Sign out**.
+**If EXPA shows an error page (500),** the person was already signed out of EXPA, for example because
+they signed out on another AIESEC site. They are signed out of our app too. The Back button returns
+to our sign-in page. We can't prevent this: browsers don't let us check whether someone is signed in
+to EXPA.
 
-**If this stops working,** check EXPA's sign-out address first. We found it by trying it, and
-EXPA's developer guides don't mention it. If someone used EXPA's Google button, Google may
-still remember them too.
+**Use a different account** appears on the sign-in page after a failed sign-in, for someone whose
+browser picked the wrong EXPA account. It makes the same trip to EXPA and back
+(`frontend/src/auth/UseDifferentAccount.tsx`). The normal sign-in page doesn't show it: if you find
+yourself in someone else's account, choose **Sign out**.
+
+**If this stops working,** check EXPA's side first. Its developer guides mention neither the sign-out
+address nor that it sends people back to us: we found both by trying them on dev (2027-01-02). If
+EXPA stops sending people back, the earlier version did this in a small window that closed itself
+(PRs #41 and #42). If someone used EXPA's Google button, Google may still remember them too.
 
 ## Mock mode vs real sign-in
 
