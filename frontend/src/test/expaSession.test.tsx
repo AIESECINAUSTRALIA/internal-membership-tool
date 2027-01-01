@@ -6,7 +6,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { act } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import App from '../App'
 import { AppProviders } from '../AppProviders'
@@ -15,6 +15,7 @@ import { createMockApi } from '../api/mock/mockApi'
 import { POSITIONS } from '../api/mock/seed'
 import { createSessionEvents } from '../api/sessionEvents'
 import { isSafeReturnPath, rememberReturnTo, takeReturnTo } from '../auth/returnTo'
+import { EXPA_STILL_SIGNED_IN } from '../auth/UseDifferentAccount'
 import { SIGN_OUT_FAILED } from '../auth/useSignOut'
 
 // ---------------------------------------------------------------------------
@@ -636,6 +637,69 @@ describe('the Admin console with EXPA sign-in', () => {
 // ---------------------------------------------------------------------------
 // returnTo
 // ---------------------------------------------------------------------------
+
+describe('signing out of EXPA too', () => {
+  /** Stands in for the small window. Like a real one, its address can't be read once it
+   * shows another site, which is how the app knows EXPA has answered. */
+  function fakeWindow() {
+    const state = { onExpa: false }
+    const fake = {
+      close: vi.fn(),
+      closed: false,
+      document: document.implementation.createHTMLDocument(),
+      location: {
+        replace: vi.fn(),
+        get href() {
+          if (state.onExpa) throw new DOMException('cross-origin', 'SecurityError')
+          return 'about:blank'
+        },
+      },
+    }
+    const open = vi.spyOn(window, 'open').mockReturnValue(fake as unknown as Window)
+    onTestFinished(() => open.mockRestore())
+    return { fake, open, expaAnswers: () => (state.onExpa = true) }
+  }
+
+  const clickSignOut = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Open profile menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
+  }
+
+  it('opens EXPA sign-out in a small window, and closes it once EXPA has answered', async () => {
+    const { fake, open, expaAnswers } = fakeWindow()
+    renderApp({ signedIn: true })
+    await clickSignOut()
+
+    expect(open).toHaveBeenCalledTimes(1) // in the click itself, or browsers block it
+    await screen.findByRole('button', { name: 'Sign in with EXPA' })
+    expect(fake.location.replace).toHaveBeenCalledWith('http://api.test/api/v1/auth/expa-sign-out')
+    expect(fake.close).not.toHaveBeenCalled()
+
+    expaAnswers()
+    await waitFor(() => expect(fake.close).toHaveBeenCalled())
+    expect(screen.queryByText(EXPA_STILL_SIGNED_IN)).toBeNull()
+  })
+
+  it('leaves EXPA alone when our own sign-out fails', async () => {
+    const { fake } = fakeWindow()
+    renderApp({ signedIn: true, logoutStatus: 500 })
+    await clickSignOut()
+
+    await screen.findByText(SIGN_OUT_FAILED)
+    expect(fake.location.replace).not.toHaveBeenCalled()
+    expect(fake.close).toHaveBeenCalled()
+  })
+
+  it('warns on the sign-in page when the browser blocks the window', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    onTestFinished(() => open.mockRestore())
+    renderApp({ signedIn: true })
+    await clickSignOut()
+
+    expect(await screen.findByText(EXPA_STILL_SIGNED_IN)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Use a different account/ })).toBeInTheDocument()
+  })
+})
 
 describe('Use a different account', () => {
   it.each(['/sign-in', '/admin/sign-in'])('signs out of EXPA in a new tab, from %s', async (path) => {
