@@ -637,6 +637,33 @@ describe('the Admin console with EXPA sign-in', () => {
 // returnTo
 // ---------------------------------------------------------------------------
 
+describe('Use a different account', () => {
+  it.each(['/sign-in', '/admin/sign-in'])('signs out of EXPA in a new tab, from %s', async (path) => {
+    renderApp({}, path)
+
+    const link = await screen.findByRole('link', { name: /Use a different account/ })
+    expect(link).toHaveAttribute('href', 'http://api.test/api/v1/auth/expa-sign-out')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.queryByText(/Close that tab/)).toBeNull()
+
+    fireEvent.click(link)
+    expect(screen.getByText(/Close that tab/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in with EXPA' })).toBeEnabled()
+  })
+
+  it('is not offered with mock sign-in, which has no EXPA account', async () => {
+    render(
+      <MemoryRouter initialEntries={['/sign-in']}>
+        <AppProviders api={createMockApi({ latencyMs: 0 })}>
+          <App />
+        </AppProviders>
+      </MemoryRouter>,
+    )
+    await screen.findByRole('button', { name: 'Sign in' })
+    expect(screen.queryByRole('link', { name: /Use a different account/ })).toBeNull()
+  })
+})
+
 describe('returnTo', () => {
   it.each(['/admin', '/admin/people', '/'])('accepts the app path %s', (path) => {
     expect(isSafeReturnPath(path)).toBe(true)

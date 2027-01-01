@@ -34,8 +34,8 @@ is plain Postgres reached by connection string. Design and reasons:
 > **Authentication:** EXPA sign-in is implemented in the backend (DEV-82) and
 > frontend (DEV-83). The frontend uses relative `/api` URLs and the backend's
 > HttpOnly session cookie. Mock sign-in is available for local development
-> and tests only (`docs/auth.md`). Live sign-in on the dev environment must
-> still be verified before DEV-83 is accepted.
+> and tests only (`docs/auth.md`). Live sign-in works on the dev environment
+> (2027-01-01, `docs/auth.md`, "Live results").
 >
 > Supabase and Vercel are being retired. Don't build new work on either.
 

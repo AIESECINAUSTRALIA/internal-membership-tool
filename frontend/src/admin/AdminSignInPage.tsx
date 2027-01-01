@@ -6,6 +6,7 @@ import { useApi } from '../api/ApiContext'
 import { useAuth } from '../auth/authContext'
 import { DevPersonaList } from '../auth/DevPersonaList'
 import { SIGN_IN_START_FAILED, signInErrorMessage } from '../auth/signInErrors'
+import { UseDifferentAccount } from '../auth/UseDifferentAccount'
 import { AuthLayout } from '../layout/AuthLayout'
 
 /**
@@ -83,6 +84,7 @@ export function AdminSignInPage() {
           {expa ? 'Sign in with EXPA' : 'Sign in'}
         </Button>
       )}
+      <UseDifferentAccount />
     </AuthLayout>
   )
 }

@@ -4,9 +4,9 @@ How the deployed app fits together, and which settings make it work. Written for
 with no prior context. The reasons behind the choices are in
 [`design/gcp-deployment.md`](design/gcp-deployment.md).
 
-> **Status (2027-01-01): ready to set up, not deployed yet.** The code, scripts and deploy
-> workflow are written and tested without Google Cloud. What's left is running them: see
-> [Setting up dev](#setting-up-dev). Update this note when dev is live.
+> **Status (2027-01-01): dev is live** at `https://members-dev.aiesecaustralia.org`, and
+> EXPA sign-in works there ([`auth.md`](auth.md), "Live results"). Every merge to `main`
+> deploys to it. Prod isn't set up yet (DEV-84).
 
 **On this page**
 - [The parts](#the-parts) and [the environments](#environments)
@@ -237,9 +237,9 @@ someone with no membership. The automated tests cover them. Write "tests only", 
 | **DEV-88** (remove Supabase and Vercel) | DEV-84 | Only once the replacement is proven |
 | **DEV-89** (runbook) | DEV-84, DEV-85 | It describes how the running system is looked after |
 
-**DEV-83 needs a decision first.** It asks for someone other than the builder to sign in on
-dev, against EXPA staging. But dev uses EXPA production, and only the Tech Lead's account may
-be on it. The ticket's wording has to change before it can be accepted.
+**DEV-83 is accepted** once a second person has watched the Tech Lead sign in on dev
+([`auth.md`](auth.md)). They don't sign in themselves, because only the Tech Lead's account may
+be on dev. The Jira ticket's wording needs to match.
 
 **Not waiting:** saving functions in Settings (MVP step 8.2), and anything else that only
 needs a laptop.

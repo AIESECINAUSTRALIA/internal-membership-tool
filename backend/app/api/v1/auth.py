@@ -3,6 +3,7 @@
 - `GET  /auth/login`    start sign-in: redirect to EXPA
 - `GET  /auth/callback` EXPA redirects back here; we create the session
 - `POST /auth/logout`   end the session
+- `GET  /auth/expa-sign-out` sign out of EXPA itself, to switch accounts
 - `GET  /me`            who is signed in, their active memberships and permissions
 
 Login and callback are pages the *browser* visits (redirects), not API calls the
@@ -176,6 +177,17 @@ def login(request: Request, db: DbSession) -> RedirectResponse:
     # One hour to finish signing in on EXPA's page, the same as the pending row.
     _set_session_cookie(response, COOKIE_NAME, pending_token, 3600)
     return response
+
+
+@router.get("/auth/expa-sign-out")
+def expa_sign_out() -> RedirectResponse:
+    """Send the browser to EXPA's own sign-out page, so someone can switch accounts.
+
+    Our sign-out only ends our session. EXPA can't return people to us afterwards, so the
+    sign-in page opens this in a new tab (`frontend/src/auth/UseDifferentAccount.tsx`).
+    """
+    expa_url = get_settings().expa_auth_url.rstrip("/")
+    return RedirectResponse(f"{expa_url}/users/sign_out", status_code=302)
 
 
 def _find_person(db: Session, identity: ExpaIdentity) -> Person | None:
