@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1 import auth
+from app.config import get_settings
 from app.core.auth import ExpaIdentity
 from app.core.sessions import hash_token
 from app.models.org import LC, LCType, Position
@@ -646,3 +647,13 @@ def test_wrong_match_fixed_by_email_correction_then_unlink(
         follow_redirects=False,
     )
     _assert_sign_in_error(response, "not_allocated")
+
+
+def test_use_a_different_account_goes_to_expas_sign_out(client: TestClient) -> None:
+    """Signing out of our app leaves the browser signed in to EXPA (docs/auth.md)."""
+    response = client.get("/api/v1/auth/expa-sign-out", follow_redirects=False)
+
+    expected = get_settings().expa_auth_url.rstrip("/") + "/users/sign_out"
+    assert response.status_code == 302
+    assert response.headers["location"] == expected
+    assert "set-cookie" not in response.headers

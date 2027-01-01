@@ -351,6 +351,38 @@ credentials. Run `uv run pytest -q` from `backend/`. A passing suite
 does not prove that EXPA's live OAuth endpoints, GIS URL, registered
 redirect or deployed proxy routing have been configured correctly.
 
+### Live results
+
+Checked on dev (`members-dev.aiesecaustralia.org`) against EXPA production, by the Tech Lead,
+on 2027-01-01:
+
+| Check | Result |
+|---|---|
+| Sign in with EXPA | Pass |
+| Reload the page: still signed in | Pass |
+| Save a tracking number | Pass |
+| Open a used callback address again: "expired" | Pass |
+| Sign out, then sign in again | Pass |
+| `__session` cookie is `HttpOnly`, `Secure`, `SameSite=Lax` | Pass |
+| `/api/v1/me` is `Cache-Control: private, no-store` | Pass |
+| Sign out, then the Back button shows no private page | Pass |
+| Another email domain, or no current membership | Automated tests only |
+
+### Switching accounts
+
+**Signing out of this app doesn't sign you out of EXPA.** It ends our session, but the browser
+is still signed in to EXPA, so "Sign in with EXPA" lets the same person straight back in
+without asking for a password.
+
+To sign in as someone else, or before leaving a shared computer, choose **Use a different
+account** on the sign-in page (`frontend/src/auth/UseDifferentAccount.tsx`). It opens
+`GET /api/v1/auth/expa-sign-out`, which goes to EXPA's own sign-out page
+(`/users/sign_out`). EXPA can't send people back to us from there, so it opens in a new tab.
+We found that address by trying it (2027-01-01). EXPA's developer guides don't mention it, so
+check it first if switching accounts stops working.
+
+If someone used EXPA's Google button, Google may still remember them too.
+
 ## Mock mode vs real sign-in
 
 `VITE_AUTH_MODE` (frontend) picks how sign-in works:
@@ -557,8 +589,10 @@ The authentication tests are in `src/test/expaSession.test.tsx` and
 are covered in `src/test/httpApi.test.ts`.
 
 A passing test suite does not prove that live EXPA sign-in works. Before
-DEV-83 is accepted, someone other than the implementer must confirm a
-manual sign-in on `members-dev.aiesecaustralia.org`.
+DEV-83 is accepted, a second person must watch the Tech Lead sign in on
+`members-dev.aiesecaustralia.org` and go through the checks in "Live results". They don't
+sign in themselves, because only the Tech Lead's account may be on dev
+(Tech Lead decision, 2027-01-01).
 This also checks the registered callback, Firebase's forwarding of API
 requests and cookies, and the deployed backend's configuration.
 

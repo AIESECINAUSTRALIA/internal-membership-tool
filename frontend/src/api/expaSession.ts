@@ -36,6 +36,7 @@ export function withExpaSession(base: Api, options: ExpaSessionOptions): Api {
   return {
     ...base,
     signInMethod: 'expa',
+    expaSignOutUrl: `${apiUrl}/api/v1/auth/expa-sign-out`,
 
     async getMe() {
       const response = await fetcher(`${apiUrl}/api/v1/me`, {
