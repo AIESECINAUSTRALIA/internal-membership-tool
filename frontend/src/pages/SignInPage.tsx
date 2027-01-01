@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { useAuth } from '../auth/authContext'
 import { DevPersonaList } from '../auth/DevPersonaList'
+import { LeavingForExpa } from '../auth/LeavingForExpa'
 import { SIGN_IN_START_FAILED, signInErrorMessage } from '../auth/signInErrors'
 import { UseDifferentAccount } from '../auth/UseDifferentAccount'
 import { AuthLayout } from '../layout/AuthLayout'
@@ -17,7 +18,7 @@ import { AuthLayout } from '../layout/AuthLayout'
  * There is no other way in.
  */
 export function SignInPage() {
-  const { signIn, error } = useAuth()
+  const { signIn, error, leavingForExpa } = useAuth()
   const { signInMethod } = useApi()
   const expa = signInMethod === 'expa'
   const dev = signInMethod === 'dev'
@@ -57,7 +58,9 @@ export function SignInPage() {
           {message}
         </Alert>
       )}
-      {dev ? (
+      {leavingForExpa ? (
+        <LeavingForExpa />
+      ) : dev ? (
         <DevPersonaList busy={busy} onPick={(email) => handleSignIn(email)} />
       ) : (
         <Button
@@ -70,7 +73,7 @@ export function SignInPage() {
           {expa ? 'Sign in with EXPA' : 'Sign in'}
         </Button>
       )}
-      <UseDifferentAccount signInFailed={callbackError !== null} />
+      {!leavingForExpa && <UseDifferentAccount signInFailed={callbackError !== null} />}
       <Typography color="text.secondary" sx={{ mt: 3, textWrap: 'balance' }}>
         New here? Someone in your EB or MC needs to add you first.
       </Typography>

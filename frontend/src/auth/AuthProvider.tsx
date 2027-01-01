@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useApi } from '../api/ApiContext'
 import type { Api, Me } from '../api/types'
 import { AuthContext, type AuthState, type SignInOptions } from './authContext'
-import { openExpaSignOutWindow, signOutOfExpaIn } from './expaSignOutWindow'
 import { actorFromMe, hasActiveMembership } from './permissions'
 import { rememberReturnTo } from './returnTo'
 import { todayIso } from './today'
@@ -18,7 +17,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const [status, setStatus] = useState<AuthState['status']>('loading')
   const [error, setError] = useState<string | null>(null)
-  const [expaStillSignedIn, setExpaStillSignedIn] = useState(false)
+  const [leavingForExpa, setLeavingForExpa] = useState(false)
   // Several loads can overlap (page load + "signed in" event). Only the newest one wins:
   // each load takes a ticket, and a result is applied only if its ticket is still the latest.
   const latestTicket = useRef(0)
@@ -56,6 +55,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [api])
 
+  // Back can restore the page exactly as it was left, which would be stuck on "Signing you
+  // out…". `persisted` means that is what happened.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeavingForExpa(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
+
   const signIn = useCallback(
     async (options?: SignInOptions) => {
       setError(null)
@@ -80,21 +89,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /** Throws when the backend could not end the session. The person then stays
    * signed in, so callers show an error (see `auth/useSignOut.ts`).
    *
-   * With real sign-in it also signs the person out of EXPA. Otherwise the next person at
-   * the same computer could sign in as them without a password. */
+   * With real sign-in, the sign-in page then takes the browser to EXPA to sign out there too
+   * (`LeavingForExpa`). Otherwise the next person at the same computer could sign in as
+   * them without a password. */
   const signOut = useCallback(async () => {
-    const { expaSignOutUrl } = api
-    const popup = expaSignOutUrl ? openExpaSignOutWindow() : null
-    try {
-      await api.signOut()
-    } catch (failure) {
-      popup?.close()
-      throw failure
-    }
-    if (popup && expaSignOutUrl) {
-      signOutOfExpaIn(popup, expaSignOutUrl)
-    }
-    setExpaStillSignedIn(Boolean(expaSignOutUrl) && !popup)
+    await api.signOut()
+    setLeavingForExpa(Boolean(api.signOutOfExpa))
     latestTicket.current++ // a load still in flight must not sign the person back in
     setMe(null)
     setError(null)
@@ -111,10 +111,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       error,
       signIn,
       signOut,
-      expaStillSignedIn,
+      leavingForExpa,
       setMe,
     }
-  }, [status, me, error, signIn, signOut, expaStillSignedIn])
+  }, [status, me, error, signIn, signOut, leavingForExpa])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
