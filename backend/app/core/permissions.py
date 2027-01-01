@@ -36,6 +36,8 @@ MC_POSITIONS: set[str] = {"mcd", "mcvp", "mcp"}
 ADMIN_POSITIONS: set[str] = {"admin"}
 PRESIDENTIAL_POSITIONS: set[str] = {"lcp", "mcp"}
 TEAM_HOLDING_POSITIONS: set[str] = {"member", "team_leader"}
+# The team-holding position that leads its team (`team.leader_membership_id`).
+TEAM_LEADER_POSITION = "team_leader"
 # Positions whose homepage chart covers their whole function in their LC.
 FUNCTION_SCOPE_POSITIONS: set[str] = {"lcvp", "lcp"}
 
@@ -90,6 +92,9 @@ BASELINE_PERMISSION_MATRIX: list[MatrixGrant] = [
     MatrixGrant("member", "member_record", "edit", "own"),
     MatrixGrant("member", "kpi_record", "view", "own"),
     MatrixGrant("member", "kpi_record", "create", "own"),
+    # Members correct their own numbers, but only for a while: the edit window is
+    # in app/repositories/tracking.py (`own_edit_deadline`, Tech Lead 2026-12-28).
+    MatrixGrant("member", "kpi_record", "edit", "own"),
     # Team Leader: sees the whole LC; adds and extends within their team only; no move.
     MatrixGrant("team_leader", "member_record", "view", "own"),
     MatrixGrant("team_leader", "member_record", "edit", "own"),
@@ -100,16 +105,17 @@ BASELINE_PERMISSION_MATRIX: list[MatrixGrant] = [
     MatrixGrant("team_leader", "kpi_record", "create", "team"),
     MatrixGrant("team_leader", "kpi_record", "edit", "team"),
     MatrixGrant("team_leader", "analytics_report", "view", "function"),
-    # LCVP: read whole LC, add to any function in LC, edit within own function only.
+    # LCVP: read the whole LC; add, change and track members and TLs in any function
+    # of their LC (Tech Lead, 2026-12-22). The rank rule still keeps them off peers.
     MatrixGrant("lcvp", "member_record", "view", "own"),
     MatrixGrant("lcvp", "member_record", "edit", "own"),
     MatrixGrant("lcvp", "membership", "view", "lc"),
     MatrixGrant("lcvp", "membership", "create", "lc"),
-    MatrixGrant("lcvp", "membership", "edit", "function"),
-    MatrixGrant("lcvp", "team_member", "edit", "function"),
+    MatrixGrant("lcvp", "membership", "edit", "lc"),
+    MatrixGrant("lcvp", "team_member", "edit", "lc"),
     MatrixGrant("lcvp", "kpi_record", "view", "lc"),
-    MatrixGrant("lcvp", "kpi_record", "create", "function"),
-    MatrixGrant("lcvp", "kpi_record", "edit", "function"),
+    MatrixGrant("lcvp", "kpi_record", "create", "lc"),
+    MatrixGrant("lcvp", "kpi_record", "edit", "lc"),
     MatrixGrant("lcvp", "analytics_report", "view", "function"),
     # LCP: full LC scope.
     MatrixGrant("lcp", "member_record", "view", "own"),
@@ -141,8 +147,26 @@ for _mc_pos in ["mcd", "mcvp", "mcp"]:
             MatrixGrant(_mc_pos, "analytics_report", "view", "all"),
             MatrixGrant(_mc_pos, "analytics_report", "export", "all"),
             MatrixGrant(_mc_pos, "function", "manage", "all"),
+            MatrixGrant(_mc_pos, "kpi_goal", "create", "all"),
+            MatrixGrant(_mc_pos, "function_goal", "create", "all"),
         ]
     )
+
+# Goals (MVP section 11; Tech Lead, 2026-12-28). Two resources, because who may set a
+# goal depends on its level:
+# - `kpi_goal`: team and member goals. An LCVP sets them in any function of their LC
+#   (the same reach as tracking), a TL only in their own team.
+# - `function_goal`: a function's own goal. An LCVP sets only their own function's.
+# Members hold neither: nobody sets their own goal. MC grants are in the loop above.
+BASELINE_PERMISSION_MATRIX.extend(
+    [
+        MatrixGrant("team_leader", "kpi_goal", "create", "team"),
+        MatrixGrant("lcvp", "kpi_goal", "create", "lc"),
+        MatrixGrant("lcp", "kpi_goal", "create", "lc"),
+        MatrixGrant("lcvp", "function_goal", "create", "function"),
+        MatrixGrant("lcp", "function_goal", "create", "lc"),
+    ]
+)
 
 
 # LC and attribute-catalog management (spec §1.5, §2A.2) are org-wide configuration,
@@ -288,6 +312,256 @@ def can_act_on_target(
 
     # Check 2: Rank hierarchy (strictly below)
     return target.position_rank < acting.position_rank
+
+
+# ---------------------------------------------------------------------------
+# Tracking (spec §2A.6) and goal setting (MVP section 11)
+# ---------------------------------------------------------------------------
+
+TrackAccess = Literal["self", "leader"]
+TrackAction = Literal["view", "create", "edit"]
+GoalLevel = Literal["function", "team", "member"]
+
+
+def can_track(
+    actor_memberships: Sequence[MembershipContext],
+    target: MembershipContext,
+    action: TrackAction,
+    *,
+    actor_person_id: int,
+) -> TrackAccess | None:
+    """How the actor may view or record `target`'s numbers, or None if they may not.
+
+    - `"self"`: the target is one of the actor's own memberships. It may have ended
+      (a member whose term ended 30 Nov can still correct November in December), so
+      it is matched by person, not by the actor's active memberships. The actor still
+      needs `kpi_record:<action>` from some active membership. Spec §3.4: own
+      tracking is not subject to the rank check. The time limit on own edits is in
+      `app/repositories/tracking.py`.
+    - `"leader"`: the two checks of §3.4, made **per membership**: one of the actor's
+      memberships must hold a `kpi_record:<action>` grant that reaches the target AND
+      rank strictly above it. A TL of one team who is a plain Member of another
+      can't track their fellow Members there: the TL's `team` grant reaches only the
+      TL's own team. Build `target` with its team as of the week being entered, so a
+      leader can still fix a week from before a team move.
+    """
+    if target.person_id == actor_person_id:
+        if resolve_widest_scope(actor_memberships, "kpi_record", action) is None:
+            return None
+        return "self"
+    holders = grant_holders(
+        actor_memberships,
+        "kpi_record",
+        target_person_id=target.person_id,
+        target_lc_id=target.lc_id,
+        target_function_id=target.function_id,
+        target_team_id=target.team_id,
+        action=action,
+    )
+    if any(target.position_rank < holder.position_rank for holder in holders):
+        return "leader"
+    return None
+
+
+def grant_holders(
+    actor_memberships: Sequence[MembershipContext],
+    resource: str,
+    *,
+    target_person_id: int,
+    target_lc_id: int,
+    target_function_id: int | None,
+    target_team_id: int | None,
+    action: Action = "create",
+) -> list[MembershipContext]:
+    """Every actor membership whose own `<resource>:<action>` grant reaches the target.
+
+    Unlike `resolve_widest_scope` + `scope_covers`, each grant is checked against the
+    membership that holds it. So an oGV LCVP who is also a BnM member doesn't get the
+    BnM function goal: the `function` scope belongs to the LCVP membership (oGV),
+    and the member membership has no goal grant at all. A rank check that follows
+    must use the holder's rank, not the actor's highest one.
+    """
+    holders: list[MembershipContext] = []
+    for membership in actor_memberships:
+        for grant in BASELINE_PERMISSION_MATRIX:
+            if (
+                grant.position_key == membership.position_key
+                and grant.resource == resource
+                and grant.action == action
+                and scope_covers(
+                    grant.scope,
+                    [membership],
+                    target_person_id,
+                    target_lc_id,
+                    target_function_id,
+                    target_team_id,
+                )
+            ):
+                holders.append(membership)
+                break
+    return holders
+
+
+def grant_covers(
+    actor_memberships: Sequence[MembershipContext],
+    resource: str,
+    *,
+    target_person_id: int,
+    target_lc_id: int,
+    target_function_id: int | None,
+    target_team_id: int | None,
+) -> MembershipContext | None:
+    """The highest-ranked membership whose own `<resource>:create` grant reaches the
+    target (see `grant_holders`), or None."""
+    holders = grant_holders(
+        actor_memberships,
+        resource,
+        target_person_id=target_person_id,
+        target_lc_id=target_lc_id,
+        target_function_id=target_function_id,
+        target_team_id=target_team_id,
+    )
+    return max(holders, key=lambda m: m.position_rank, default=None)
+
+
+# No person is the target of a function or team goal; scope_covers needs an id.
+NO_PERSON = -1
+
+
+def can_set_goal(
+    actor_memberships: Sequence[MembershipContext],
+    *,
+    level: GoalLevel,
+    lc_id: int,
+    function_id: int | None = None,
+    team_id: int | None = None,
+    target: MembershipContext | None = None,
+) -> bool:
+    """May the actor set goals at this level (MVP section 11; Tech Lead, 2026-12-28)?
+
+    Decided from grants and ranks only, never position names, so a change of rules
+    is a change to the matrix:
+    - `function`: a `function_goal` grant covering the LC's function.
+    - `team` (`function_id` = the team's function): a `kpi_goal` grant covering the
+      team, from a membership ranked at least team leader.
+    - `member`: a `kpi_goal` grant covering `target`, which must rank strictly below
+      the membership holding it. Nobody sets their own goal.
+
+    Whether the *metric* may take this goal (owner rule, metric used by the function)
+    is checked where the metric is known: `app/repositories/reporting.py`.
+    """
+    if level == "function":
+        return (
+            grant_covers(
+                actor_memberships,
+                "function_goal",
+                target_person_id=NO_PERSON,
+                target_lc_id=lc_id,
+                target_function_id=function_id,
+                target_team_id=None,
+            )
+            is not None
+        )
+
+    if level == "team":
+        holder = grant_covers(
+            actor_memberships,
+            "kpi_goal",
+            target_person_id=NO_PERSON,
+            target_lc_id=lc_id,
+            target_function_id=function_id,
+            target_team_id=team_id,
+        )
+        return holder is not None and holder.position_rank >= POSITION_RANKS["team_leader"]
+
+    if target is None or target.lc_id != lc_id:
+        return False
+    if any(m.person_id == target.person_id for m in actor_memberships):
+        return False
+    holder = grant_covers(
+        actor_memberships,
+        "kpi_goal",
+        target_person_id=target.person_id,
+        target_lc_id=target.lc_id,
+        target_function_id=target.function_id,
+        target_team_id=target.team_id,
+    )
+    return holder is not None and target.position_rank < holder.position_rank
+
+
+CANT_CHANGE_MEMBERSHIP = "You can't change this membership."
+POSITION_TOO_HIGH = "You can't assign or change a position at or above your own."
+
+# The seeded "President" function row. It stays a lookup row (Settings lists it, a
+# metric links to it), but no membership holds it: see `function_for_position`.
+PRESIDENT_FUNCTION_KEY = "president"
+PRESIDENT_HAS_NO_FUNCTION = "An LCP or MCP has no function. Leave the function empty."
+PRESIDENT_FUNCTION_ONLY = "The President function is only for the LCP and MCP."
+FUNCTION_NEEDED = "Choose a function for this position."
+
+
+def function_for_position(
+    position_key: str, function_key: str | None
+) -> tuple[str | None, str | None]:
+    """The function a membership in this position gets: `(key to store, refusal)`.
+
+    Presidents (LCP, MCP) have no function: `membership.function_id` is nullable for
+    exactly that reason (docs/data-model.md), and every seeded president has none
+    (Tech Lead, 2026-12-24). Older forms send the key "president" for them, so that
+    key is accepted and dropped. Any other function on a president is refused, and
+    nobody else may take "president".
+
+    A missing key on a non-president passes through unchanged: whether a function
+    is required there is the caller's rule, not this one.
+    """
+    if position_key in PRESIDENTIAL_POSITIONS:
+        if function_key in (None, "", PRESIDENT_FUNCTION_KEY):
+            return None, None
+        return None, PRESIDENT_HAS_NO_FUNCTION
+    if function_key == PRESIDENT_FUNCTION_KEY:
+        return None, PRESIDENT_FUNCTION_ONLY
+    return function_key, None
+
+
+def can_correct_details(
+    actor_memberships: Sequence[MembershipContext],
+    target: MembershipContext,
+    *,
+    new_position_rank: int,
+    new_function_id: int | None,
+) -> tuple[bool, str | None]:
+    """ "Edit details" on the Members page: fix a position, function or dates (§2A.5).
+
+    Returns (is_allowed, rejection_reason). All of these must hold:
+
+    1. `membership:edit` at `function` scope or wider. Team Leaders hold `team`
+       scope, so they can't, the same way they can't Move to team (§2A.5).
+    2. The usual rule for existing memberships (`can_act_on_target`): the scope
+       reaches the target, the target ranks below the actor, and it isn't the actor.
+    3. The scope still reaches the target *after* the change. Otherwise someone with
+       `function` scope could move a person into a function they can't manage.
+    4. The new position also ranks below the actor, so nobody promotes a person to
+       their own level or above (§3.4).
+    """
+    scope = resolve_widest_scope(actor_memberships, "membership", "edit")
+    if scope is None or scope_rank(scope) < scope_rank("function"):
+        return False, CANT_CHANGE_MEMBERSHIP
+    if not can_act_on_target(actor_memberships, target, "membership", "edit"):
+        return False, CANT_CHANGE_MEMBERSHIP
+    if not scope_covers(
+        scope=scope,
+        actor_memberships=actor_memberships,
+        target_person_id=target.person_id,
+        target_lc_id=target.lc_id,
+        target_function_id=new_function_id,
+        target_team_id=target.team_id,
+    ):
+        return False, CANT_CHANGE_MEMBERSHIP
+
+    acting = get_acting_membership(actor_memberships)
+    if acting is None or new_position_rank >= acting.position_rank:
+        return False, POSITION_TOO_HIGH
+    return True, None
 
 
 def can_manage_position(actor_memberships: Sequence[MembershipContext]) -> bool:

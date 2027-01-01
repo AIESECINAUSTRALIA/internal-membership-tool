@@ -121,7 +121,7 @@ def test_lcvp_sign_in_returns_the_lcvp_permissions(
     permissions = response.json()["permissions"]
     assert permissions == _expected_permissions("lcvp")
     assert {"resource": "membership", "action": "view", "scope": "lc"} in permissions
-    assert {"resource": "membership", "action": "edit", "scope": "function"} in permissions
+    assert {"resource": "membership", "action": "edit", "scope": "lc"} in permissions
 
 
 def test_me_sends_the_position_settings_from_the_database(
@@ -178,10 +178,10 @@ def test_two_memberships_give_the_union_with_the_widest_scope(
 
     assert permissions == _expected_permissions("team_leader", "lcvp")
     scopes = {(p["resource"], p["action"]): p["scope"] for p in permissions}
-    # Team Leader grants membership:edit at team, LCVP at function: the wider one wins.
-    assert scopes[("membership", "edit")] == "function"
-    # Same for kpi_record:edit (Team Leader: team, LCVP: function).
-    assert scopes[("kpi_record", "edit")] == "function"
+    # Team Leader grants membership:edit at team, LCVP at lc: the wider one wins.
+    assert scopes[("membership", "edit")] == "lc"
+    # Same for kpi_record:edit (Team Leader: team, LCVP: lc).
+    assert scopes[("kpi_record", "edit")] == "lc"
 
 
 def test_member_gets_own_scope_only(client: TestClient, db_session: Session, lc: LC) -> None:
@@ -264,3 +264,15 @@ def test_inactive_person_session_gets_401(client: TestClient, db_session: Sessio
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Account is unavailable"
+
+
+def test_me_memberships_include_is_primary(client: TestClient, db_session: Session, lc: LC) -> None:
+    """Tracking opens on the primary membership first (spec §2A.6)."""
+    person, _ = _person_in(
+        db_session, email="test_flow_primary@aiesec.net", lc=lc, position_key="lcvp", rank=3
+    )
+
+    sign_in_as(client, db_session, person)
+    membership = client.get("/api/v1/me").json()["memberships"][0]
+
+    assert membership["is_primary"] is False

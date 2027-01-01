@@ -20,7 +20,7 @@ Registry of third-party services this project depends on. One row per service.
 
 **Decision (2026-11-09):** all deployment and hosting moves to **Google Cloud**. Supabase
 and Vercel are being retired. Design:
-`docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+`docs/design/gcp-deployment.md`.
 
 ---
 
@@ -72,13 +72,14 @@ and Vercel are being retired. Design:
 - **Purpose:** sign-in. People sign in with their EXPA account through AIESEC's OAuth
   provider.
 - **Account:** the **shared MC-level EXPA developer account** (credentials in Bitwarden),
-  never a personal EXPA login. It owns two developer applications:
-  - staging (`expa-staging.aiesec.org`) for dev
-  - production (`expa.aiesec.org`) for prod
+  never a personal EXPA login. It owns one developer application, on production
+  (`expa.aiesec.org`), used by both dev and prod for now (why, and when to split them:
+  `docs/auth.md`, "EXPA backend setup").
 
-  Each app's UID and secret are in Bitwarden. The secret is also in GCP Secret Manager.
-- **Approval:** apps are approved by the AIVP IM, which can take up to 14 days. EXPA staging
-  logins are requested from `vpis@ai.aiesec.org`.
+  The app's UID and secret are in Bitwarden. The secret is also in GCP Secret Manager.
+- **Approval:** apps are approved by the AIVP IM, which can take up to 14 days. We don't
+  use EXPA staging. If that changes, logins are requested from `vpis@ai.aiesec.org`.
+- **What the APIs return** (found by calling them): `docs/expa-api.md`.
 - **Docs:** AIESEC developer guides at `aies.ec/developer-guides`. Don't commit copies of the
   decks to this repo.
 

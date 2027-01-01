@@ -152,8 +152,8 @@ describe('adding a member on the server (§2A.5, §3.4, §3.6, §5.1)', () => {
     const { teams } = await api.getReferenceData()
     const ogtaA = teams.find((t) => t.id === 'team-usyd-ogta-a')!
     expect(ogtaA.leader?.name).toBeTruthy() // p-priya leads it
-    const tmA = teams.find((t) => t.id === 'team-usyd-tm-a')!
-    expect(tmA).toBeDefined()
+    const mxA = teams.find((t) => t.id === 'team-usyd-mx-a')!
+    expect(mxA).toBeDefined()
   })
 
   it('an LC Vice President can pick a specific team, and the membership lands there (§3.4)', async () => {
@@ -208,6 +208,27 @@ describe('adding a member on the server (§2A.5, §3.4, §3.6, §5.1)', () => {
 
     const { rows } = await api.listMembers(ALL)
     expect(rows.find((r) => r.firstName === 'DefaultTeam')!.roles[0].teamId).toBe(defaultMembership.team!.id)
+  })
+})
+
+describe('presidents have no function (Tech Lead, 2026-12-24)', () => {
+  it('an MC Vice President adds an LC President with no function', async () => {
+    const api = await apiAs('mcvp')
+    const request = add({
+      email: 'new-lcp@aiesec.example', firstName: 'Nina', lastName: 'Newlcp',
+      positionKey: 'lcp', functionKey: null, teamId: undefined,
+    })
+    expect(await api.addMember(request)).toEqual({ status: 'created' })
+    const row = (await api.listMembers({ ...ALL, search: 'Nina Newlcp' })).rows[0]
+    expect(row.roles[0].position.key).toBe('lcp')
+    expect(row.roles[0].function).toBeNull()
+  })
+
+  it('refuses the President function for anyone but an LCP or MCP', async () => {
+    const result = await (await apiAs('lcp')).addMember(
+      add({ positionKey: 'lcvp', functionKey: 'president', teamId: undefined, firstName: 'A', lastName: 'B' }),
+    )
+    expect(result).toEqual({ status: 'rejected', message: 'The President function is only for the LCP and MCP.' })
   })
 })
 
@@ -315,5 +336,148 @@ describe('LC management (§1.5)', () => {
     expect(await api.mergeLc('lc-mu', 'lc-mc')).toMatchObject({ status: 'rejected' })
     await api.updateLc('lc-unsw', { active: false })
     expect(await api.mergeLc('lc-mu', 'lc-unsw')).toMatchObject({ status: 'rejected' })
+  })
+})
+
+describe('tracking (MVP step 3, same rules as the backend)', () => {
+  it('saves, clears with null, and closes own weeks after the following month', async () => {
+    // TODAY's week and one well past its edit window.
+    const api = await apiAs('member')
+    const me = await api.getMe()
+    const membershipId = me!.memberships[0].id
+    const grid = await api.getTrackingGrid(membershipId, TODAY, 6)
+    expect(grid.access).toBe('self')
+    const metric = grid.metrics[0].key
+    const week = grid.weeks[grid.weeks.length - 1].start
+
+    expect(await api.saveTracking(membershipId, [{ week, metric, value: 0 }])).toEqual({ status: 'ok' })
+    let cells = (await api.getTrackingGrid(membershipId, TODAY, 6)).cells
+    expect(cells).toEqual([{ metric, week, value: 0, source: 'self', locked: false }])
+
+    await api.saveTracking(membershipId, [{ week, metric, value: null }])
+    cells = (await api.getTrackingGrid(membershipId, TODAY, 6)).cells
+    expect(cells).toEqual([])
+
+    const old = grid.weeks[0].start
+    const late = createMockApi({ persona: 'member', latencyMs: 0, today: () => '2099-01-01' })
+    await late.signIn()
+    const result = await late.saveTracking(membershipId, [{ week: old, metric, value: 1 }])
+    expect(result.status).toBe('rejected')
+  })
+
+  it("uses a week's own goal over the month's spread-out goal, for that week only", async () => {
+    const api = await apiAs('lcvp')
+    // Someone the LCVP may track and set goals for.
+    let found: { lcId: string; membershipId: string } | null = null
+    for (const row of (await api.listMembers(ALL)).rows) {
+      for (const role of row.roles) {
+        const grid = await api.getTrackingGrid(role.membershipId, TODAY, 1).catch(() => null)
+        if (grid?.access === 'leader' && grid.metrics.length > 0) found = { lcId: row.lc.id, membershipId: role.membershipId }
+      }
+    }
+    expect(found).not.toBeNull()
+    const target = { level: 'member' as const, ...found! }
+    const { metrics } = await api.getTrackingGrid(target.membershipId, TODAY, 1)
+    const metric = metrics[0].key
+
+    // 30 in September (30 days) is 7 a week; the week of 21 Sep asks for 2 instead.
+    const result = await api.saveGoals(target, [{ metric, month: '2026-09-01', value: 30, per: 'month' }], [
+      { metric, week: '2026-09-21', value: 2 },
+    ])
+    expect(result).toEqual({ status: 'ok' })
+    const { weeklyGoals } = await api.getTrackingGrid(target.membershipId, TODAY, 2)
+    expect(weeklyGoals).toEqual([
+      { metric, week: '2026-09-14', value: 7 },
+      { metric, week: '2026-09-21', value: 2 },
+    ])
+  })
+
+  it('refuses a negative count', async () => {
+    const api = await apiAs('member')
+    const membershipId = (await api.getMe())!.memberships[0].id
+    const grid = await api.getTrackingGrid(membershipId, TODAY, 1)
+    const result = await api.saveTracking(membershipId, [
+      { week: grid.weeks[0].start, metric: grid.metrics[0].key, value: -3 },
+    ])
+    expect(result.status).toBe('rejected')
+  })
+})
+
+describe('Data page (MVP step 5)', () => {
+  it('the MC persona opens on Australia with productivity groups', async () => {
+    const api = await apiAs('mcvp')
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.target.level).toBe('australia')
+    expect(report.productivity.length).toBeGreaterThan(0)
+    expect(report.path.map((t) => t.label)).toEqual(['Australia'])
+  })
+
+  it('an LCVP opens on their function and can drill to a team', async () => {
+    const api = await apiAs('lcvp')
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.target.level).toBe('function')
+    const breakdown = await api.getGvaBreakdown({}, report.productivity[0].lines[0].metricKey, '2026-09-01', TODAY)
+    expect(breakdown.level).toBe('team')
+    const team = breakdown.rows.find((r) => r.target)!.target!
+    const teamReport = await api.getGva({ level: 'team', teamId: team.teamId! }, '2026-09-01', TODAY)
+    expect(teamReport.target.level).toBe('team')
+    expect(teamReport.performance).toEqual([])
+  })
+
+  it('has a lower-is-better line, a line with no goal, and a weekly series', async () => {
+    const api = await apiAs('lcp')
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.performance.some((l) => l.lowerIsBetter)).toBe(true)
+    expect(report.productivity.flatMap((g) => g.lines).some((l) => l.goal === null)).toBe(true)
+    const series = await api.getGvaSeries({}, 'initial_contact', '2026-09-01', TODAY)
+    expect(series.grain).toBe('week')
+    expect(series.points.length).toBeGreaterThan(1)
+  })
+
+  it('a member cannot open the Data page', async () => {
+    const api = await apiAs('member')
+    await expect(api.getGva({}, '2026-09-01', TODAY)).rejects.toThrow()
+  })
+})
+
+describe('Home (MVP step 7)', () => {
+  it("a member may open their own member view, but not someone else's", async () => {
+    const lcvp = await apiAs('lcvp')
+    const someoneElse = (await lcvp.getMe())!.memberships[0].id
+    const api = await apiAs('member')
+    const own = (await api.getMe())!.memberships[0].id
+    const report = await api.getGva({ level: 'member', membershipId: own }, '2026-09-01', TODAY)
+    expect(report.target.level).toBe('member')
+    expect(report.performance).toEqual([])
+    await expect(api.getGva({ level: 'member', membershipId: someoneElse }, '2026-09-01', TODAY)).rejects.toThrow()
+  })
+
+  it('a member view refuses EXPA numbers in the chart and the breakdown', async () => {
+    const api = await apiAs('member')
+    const own = { level: 'member' as const, membershipId: (await api.getMe())!.memberships[0].id }
+    await expect(api.getGvaSeries(own, 'expa_ogv_applied', '2026-09-01', TODAY)).rejects.toThrow()
+    await expect(api.getGvaBreakdown(own, 'expa_ogv_applied', '2026-09-01', TODAY)).rejects.toThrow()
+  })
+
+  it('a month-grain series has one point per month', async () => {
+    const api = await apiAs('lcvp')
+    const series = await api.getGvaSeries({}, 'initial_contact', '2026-04-01', TODAY, 'month')
+    expect(series.grain).toBe('month')
+    expect(series.points.map((p) => p.start)).toEqual([
+      '2026-04-01', '2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01',
+    ])
+    expect(series.points.at(-1)!.end).toBe(TODAY)
+  })
+
+  it("an exchange function's report names EC Sat as Home's metric, and has it", async () => {
+    const api = await apiAs('lcvp') // an oGV LCVP
+    const report = await api.getGva({}, '2026-09-01', TODAY)
+    expect(report.homeMetricKey).toBe('ec_sat')
+    expect(report.productivity.flatMap((g) => g.lines).map((l) => l.metricKey)).toContain('ec_sat')
+  })
+
+  it('an LC report names no Home metric', async () => {
+    const api = await apiAs('lcp')
+    expect((await api.getGva({}, '2026-09-01', TODAY)).homeMetricKey).toBeNull()
   })
 })

@@ -241,6 +241,13 @@ describe('addMember', () => {
     expect(body.membershipId).toBe(5)
   })
 
+  it('sends functionKey null for a president (presidents have no function)', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ status: 'created' }))
+    await makeApi().addMember({ ...base, positionKey: 'lcp', functionKey: null, teamId: undefined })
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string)
+    expect(body.functionKey).toBeNull()
+  })
+
   it('POSTs to /api/v1/members', async () => {
     fetchSpy.mockReturnValueOnce(okResponse({ status: 'created' }))
     await makeApi().addMember(base)
@@ -436,16 +443,35 @@ describe('getReferenceData', () => {
   const TERM_7 = { id: '7', name: '26.2', startDate: '2026-08-01', endDate: '2026-12-31' }
   const TEAM_12 = { id: '12', name: 'oGV Team A', lcId: '3', functionKey: 'ogv', leader: null }
 
-  it('takes lcs/terms/teams from the backend and positions/functions from the fallback', async () => {
-    fetchSpy.mockReturnValueOnce(okResponse({ lcs: [LC_3], terms: [TERM_7], teams: [TEAM_12] }))
-    const ref = await makeApi().getReferenceData()
+  const LCP = {
+    key: 'lcp', label: 'LC President (LCP)', level: 'lc', rank: 4, canAddSameRank: true,
+    presidential: true, homeChartScope: 'function', holdsTeam: false,
+  }
+  const OGV = { key: 'ogv', label: 'oGV', active: true, presidentOnly: false }
+  const BODY = { lcs: [LC_3], terms: [TERM_7], teams: [TEAM_12], positions: [LCP], functions: [OGV] }
+
+  /** An Api whose fallback's getReferenceData is a spy, to prove it is never asked. */
+  function apiWithSpyFallback() {
+    const fallback = createMockApi({ latencyMs: 0 })
+    const fallbackRef = vi.spyOn(fallback, 'getReferenceData')
+    return { api: createHttpApi({ baseUrl: BASE, fallback }), fallbackRef }
+  }
+
+  it('takes all reference data from the backend', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse(BODY))
+    const { api, fallbackRef } = apiWithSpyFallback()
+    const ref = await api.getReferenceData()
     expect(fetchSpy.mock.calls[0][0]).toBe(`${BASE}/api/v1/reference/membership-options`)
     expect((fetchSpy.mock.calls[0][1] as RequestInit).credentials).toBe('same-origin')
-    expect(ref.lcs).toEqual([LC_3])
-    expect(ref.terms).toEqual([TERM_7])
-    expect(ref.teams).toEqual([TEAM_12])
-    expect(ref.positions.length).toBeGreaterThan(0)
-    expect(ref.functions.length).toBeGreaterThan(0)
+    expect(ref).toEqual(BODY)
+    expect(fallbackRef).not.toHaveBeenCalled()
+  })
+
+  it('throws when the backend fails, never reads the mock', async () => {
+    fetchSpy.mockReturnValueOnce(errorResponse(500, 'boom'))
+    const { api, fallbackRef } = apiWithSpyFallback()
+    await expect(api.getReferenceData()).rejects.toThrow()
+    expect(fallbackRef).not.toHaveBeenCalled()
   })
 })
 
@@ -599,5 +625,177 @@ describe('admin people', () => {
     const result = await makeApi().deactivatePerson('p-ada')
     expect(result.status).toBe('rejected')
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Tracking and goals (MVP step 3)
+// ---------------------------------------------------------------------------
+
+describe('tracking and goals', () => {
+  const call = (n = 0) => fetchSpy.mock.calls[n] as [string, RequestInit]
+
+  it('getTrackingGrid calls GET /api/v1/tracking/:id with end and weeks, ids as strings', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse({ membershipId: 12, access: 'self', metrics: [], weeks: [], cells: [], weeklyGoals: [] }),
+    )
+    const grid = await makeApi().getTrackingGrid('12', '2026-12-20', 6)
+    expect(call()[0]).toBe(`${BASE}/api/v1/tracking/12?end=2026-12-20&weeks=6`)
+    expect(grid.membershipId).toBe('12')
+  })
+
+  it('saveTracking PUTs the changes and maps the result', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ status: 'ok', message: null }))
+    const changes = [{ week: '2026-12-14', metric: 'initial_contact', value: null }]
+    expect(await makeApi().saveTracking('12', changes)).toEqual({ status: 'ok' })
+    const [url, init] = call()
+    expect(url).toBe(`${BASE}/api/v1/tracking/12`)
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body as string)).toEqual({ changes })
+  })
+
+  it('saveTracking turns an HTTP failure into a rejection', async () => {
+    fetchSpy.mockReturnValueOnce(errorResponse(500, 'boom'))
+    const result = await makeApi().saveTracking('12', [])
+    expect(result).toEqual({ status: 'rejected', message: 'Something went wrong. Try again.' })
+  })
+
+  it('getTeamWeek and saveTeamWeek call the team routes with numeric ids', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse({
+        teamId: 3,
+        teamName: 'oGV 1',
+        week: { start: '2026-12-14', end: '2026-12-20', label: '14–20 Dec 2026', editable: true },
+        metrics: [],
+        rows: [{ membershipId: 9, name: 'Sam', positionLabel: 'Member', access: 'leader', editable: true, cells: {}, lockedMetrics: [] }],
+      }),
+    )
+    const week = await makeApi().getTeamWeek('3', '2026-12-16')
+    expect(call()[0]).toBe(`${BASE}/api/v1/tracking/teams/3?week=2026-12-16`)
+    expect(week.rows[0].membershipId).toBe('9')
+
+    fetchSpy.mockReturnValueOnce(okResponse({ status: 'rejected', message: 'No.', membershipId: 9 }))
+    const result = await makeApi().saveTeamWeek('3', '2026-12-14', [{ membershipId: '9', values: { a: 1 } }])
+    expect(result).toEqual({ status: 'rejected', message: 'No.', membershipId: '9' })
+    expect(JSON.parse(call(1)[1].body as string)).toEqual({
+      week: '2026-12-14',
+      rows: [{ membershipId: 9, values: { a: 1 } }],
+    })
+  })
+
+  it('getGoals sends the target as query parameters', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ level: 'team', metrics: [], months: [], goals: [], canEdit: true }))
+    await makeApi().getGoals({ level: 'team', lcId: '1', teamId: '3' })
+    expect(call()[0]).toBe(`${BASE}/api/v1/goals?level=team&lcId=1&teamId=3`)
+  })
+
+  it('saveGoals PUTs target, monthly changes and week changes', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ status: 'ok', message: null }))
+    const changes = [{ metric: 'initial_contact', month: '2026-12-01', value: 10, per: 'month' as const }]
+    const weekChanges = [{ metric: 'initial_contact', week: '2026-12-07', value: 0 }]
+    await makeApi().saveGoals({ level: 'function', lcId: '1', functionId: '5' }, changes, weekChanges)
+    expect(JSON.parse(call()[1].body as string)).toEqual({
+      target: { level: 'function', lcId: 1, functionId: 5 },
+      changes,
+      weekChanges,
+    })
+  })
+
+  it('getGoalTargets maps ids to strings', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse({ functions: [{ lcId: 1, functionId: 5, label: 'oGV' }], teams: [{ lcId: 1, teamId: 3, label: 'oGV 1' }] }),
+    )
+    expect(await makeApi().getGoalTargets()).toEqual({
+      functions: [{ lcId: '1', functionId: '5', label: 'oGV' }],
+      teams: [{ lcId: '1', teamId: '3', label: 'oGV 1' }],
+    })
+  })
+
+  it('listMyTrackingMemberships calls GET /api/v1/tracking/mine and keeps ids as strings', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse([
+        {
+          membershipId: 14,
+          positionLabel: 'Member',
+          functionLabel: 'Outgoing Global Volunteer (oGV)',
+          lcName: 'USYD',
+          startDate: '2026-06-01',
+          endDate: '2026-11-30',
+          isPrimary: false,
+          ended: true,
+        },
+      ]),
+    )
+    const [row] = await makeApi().listMyTrackingMemberships()
+    expect(call()[0]).toBe(`${BASE}/api/v1/tracking/mine`)
+    expect(row).toMatchObject({ id: '14', ended: true, endDate: '2026-11-30' })
+  })
+})
+
+describe('Data page (MVP step 5)', () => {
+  const call = (n = 0) => fetchSpy.mock.calls[n] as [string, RequestInit]
+  const target = { level: 'team', lcId: null, functionId: null, teamId: 3, membershipId: null, label: 'T2' }
+  const line = {
+    metricKey: 'initial_contact', label: 'Initial Contact', unit: 'count', aggregation: 'sum',
+    lowerIsBetter: false, goal: 20, actual: 11, gva: 0.55, gap: -9,
+  }
+
+  it('getGva sends only the ids that are set and maps ids to strings', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse({
+        start: '2026-11-01', end: '2026-11-30', target, path: [target],
+        productivity: [{ functionId: 5, functionKey: 'ogv', label: 'oGV', score: 0.55, lines: [line] }],
+        performance: [], conversions: [], lastSyncedAt: null,
+      }),
+    )
+    const report = await makeApi().getGva({ level: 'team', teamId: '3' }, '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(`${BASE}/api/v1/analytics/gva?start=2026-11-01&end=2026-11-30&level=team&teamId=3`)
+    expect(report.target).toEqual({ ...target, teamId: '3' })
+    expect(report.productivity[0].functionId).toBe('5')
+  })
+
+  it('getGva with no level asks for the default view', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ target, path: [], productivity: [], performance: [], conversions: [] }))
+    await makeApi().getGva({}, '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(`${BASE}/api/v1/analytics/gva?start=2026-11-01&end=2026-11-30`)
+  })
+
+  it('getGvaBreakdown maps row targets, keeping null for rows you cannot open', async () => {
+    fetchSpy.mockReturnValueOnce(
+      okResponse({
+        level: 'member', metric: line,
+        rows: [
+          { target: { ...target, level: 'member', teamId: null, membershipId: 9 }, label: 'Ana', headcount: 1, goal: 2, actual: 1, gva: 0.5, gap: -1 },
+          { target: null, label: 'Not in a team', headcount: 1, goal: null, actual: 0, gva: null, gap: null },
+        ],
+      }),
+    )
+    const result = await makeApi().getGvaBreakdown({ level: 'team', teamId: '3' }, 'initial_contact', '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(
+      `${BASE}/api/v1/analytics/breakdown?start=2026-11-01&end=2026-11-30&level=team&teamId=3&metric=initial_contact`,
+    )
+    expect(result.rows[0].target?.membershipId).toBe('9')
+    expect(result.rows[1].target).toBeNull()
+  })
+
+  it('getGvaSeries asks for one metric', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ grain: 'week', points: [] }))
+    await makeApi().getGvaSeries({ level: 'lc', lcId: '1' }, 'initial_contact', '2026-11-01', '2026-11-30')
+    expect(call()[0]).toBe(
+      `${BASE}/api/v1/analytics/series?start=2026-11-01&end=2026-11-30&level=lc&lcId=1&metric=initial_contact`,
+    )
+  })
+
+  it('getGvaSeries asks for month by month when given a grain (Home, step 7)', async () => {
+    fetchSpy.mockReturnValueOnce(okResponse({ grain: 'month', points: [] }))
+    const series = await makeApi().getGvaSeries({}, 'ec_sat', '2026-07-01', '2026-12-30', 'month')
+    expect(call()[0]).toBe(`${BASE}/api/v1/analytics/series?start=2026-07-01&end=2026-12-30&metric=ec_sat&grain=month`)
+    expect(series.grain).toBe('month')
+  })
+
+  it('getExchangePeople throws an HttpError with status 503 when EXPA is unavailable', async () => {
+    fetchSpy.mockReturnValueOnce(errorResponse(503, '{"detail":"Unique people aren\'t available right now: x"}'))
+    await expect(makeApi().getExchangePeople('2026-11-01', '2026-11-30')).rejects.toMatchObject({ status: 503 })
+    expect(call()[0]).toBe(`${BASE}/api/v1/exchange/people?start=2026-11-01&end=2026-11-30`)
   })
 })

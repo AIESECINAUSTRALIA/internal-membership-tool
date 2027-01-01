@@ -10,7 +10,7 @@
 > **Deadline:** as soon as possible, and no later than the v1 cutover (DEV-90, mid-January
 > 2027). **Changed 2026-11-30:** the Tech Lead decided the December showcase may hold real
 > member data on prod, before this consult has happened, and accepted that risk (see
-> DEV-86 in `tickets_sprint_6.md`). Until the adviser answers, the showcase loads no
+> DEV-86 in Jira). Until the adviser answers, the showcase loads no
 > custom-field values (Q9, sensitive information). Q11 (privacy policy and collection
 > notice) is the most urgent question to settle.
 >
@@ -66,7 +66,7 @@ with third parties.
 | **EXPA id** | AIESEC International's identifier for the person, stored at first sign-in | `person.expa_id`, `docs/auth.md` |
 | **Role history** | Each membership: LC, position (e.g. "LCVP"), function (e.g. "Outgoing Global Volunteer"), term, start and end dates; team membership and team leadership | `backend/app/models/membership.py` |
 | **Activity numbers (KPIs)** | Per person, per period: counts such as sign-ups, interviews and matches, with an optional free-text note | `backend/app/models/kpi.py` |
-| **Custom fields** | Admin-defined fields. Currently seeded: shirt size, **dietary requirements** (free text). Admins can add more fields without a developer. | `backend/app/seeds/seed_attributes.py`, spec §4.2 |
+| **Custom fields** | Admin-defined fields. **None at the moment**: the placeholders (shirt size, dietary requirements) were removed on 2026-12-22 and nothing was stored in them. Admins can add fields without a developer, so what's collected here can grow without a code change. | `backend/app/seeds/seed_attributes.py`, spec §4.2 |
 | **Sign-in sessions** | A hashed session token, created and expiry times. Sessions last 12 hours. | `backend/app/models/user_session.py` |
 | **Audit log** | Who did what to which record, by id: sign-ins, membership and KPI changes, admin changes. Meant to hold ids only, never names or emails. It can't be edited or deleted, even by us. | `backend/app/models/privacy.py`, spec §8.4 |
 
@@ -97,7 +97,7 @@ There's **no feature that exports personal data** (`CLAUDE.md`).
 | Firebase Hosting (Google's **global** network) | Web traffic passes through it, encrypted (TLS). Responses with data are marked not to be cached. | Not stored |
 | EXPA (AIESEC International) | The person's EXPA account. **Not ours.** | AIESEC International's policy |
 
-Sources: `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md` (§ backups, logging,
+Sources: `docs/design/gcp-deployment.md` (§ backups, logging,
 privacy).
 
 ### 2.5 Who can see it

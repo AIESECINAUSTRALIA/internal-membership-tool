@@ -1,15 +1,17 @@
 # Homepage chart
 
-**Status: proposed — awaiting Tech Lead sign-off.** Resolves spec §12 #12 ("what the
-default homepage shows") once signed off. Until then the backend below is built but
-should not be treated as the final answer.
+**Status: superseded (2026-12-30).** Home now reads the Data page's numbers; see
+`docs/home-page.md`. The endpoint below (`GET /api/v1/home/chart`) and its monthly query
+were removed in MVP step 7. Kept for its history and because one part lives on: the
+**`home_chart_default` table** (each function's default KPI), which Home's chart still
+opens on. Questions 1–5 below are answered in `docs/home-page.md`; question 6 is open.
 
 | | |
 |---|---|
 | Spec | §2A.4 (Homepage), §4.2–4.3 (attribute catalog, `kpi_record`) |
-| Endpoint | `GET /api/v1/home/chart?kpi=<key>` (`backend/app/api/v1/home.py`) |
-| Frontend | `Api.getHomeChart(kpiKey?)`, `HomeChart` in `frontend/src/api/types.ts` |
-| Table | `home_chart_default` (`docs/data-model.md`) |
+| Endpoint | *Removed in step 7.* Was `GET /api/v1/home/chart?kpi=<key>` |
+| Frontend | *Removed in step 7.* Home uses `getGva` and `getGvaSeries` |
+| Table | `home_chart_default` (`docs/data-model.md`): still used |
 
 ## What the chart shows
 
@@ -31,7 +33,7 @@ Two things decide what's on it:
 2. **Which KPI — the function's default, unless the viewer picks another.**
    Each function has at most one default KPI, stored in `home_chart_default` (data,
    not code: changing it is an admin edit, not a deploy). The viewer may pick any
-   active KPI that is their function's own or shared by all functions. Picking only
+   active KPI their function can use (`docs/data-model.md`, "`function_metric`"). Picking only
    changes *which* KPI is plotted; it can't widen *whose* data is shown.
 
 ## Rules the endpoint follows
@@ -81,8 +83,9 @@ Record the answers here, then change the status line at the top.
 
 ## Not done yet
 
-- **Real KPI catalog.** The seeded KPIs and defaults (`seed_attributes.py`) are
-  placeholders until spec §12 #4 lands.
+- ~~Real KPI catalog.~~ **Done (MVP task 1.6):** the real metrics and each function's
+  default are seeded by `seed_metrics.py` (see `docs/data-model.md`, "Seed data").
+  Functions with no metrics (OD, EwA, President) have no default.
 - **Backend function seed** still uses the old function list (see
   `docs/data-model.md` → "Known differences from the spec"), so most spec functions
   have no default yet.

@@ -1,136 +1,54 @@
-"""Seed a placeholder attribute catalog: non-KPI custom fields and KPIs.
+"""Retire the placeholder custom fields (person and membership attributes).
 
-**Neither list here is authoritative.** Spec §12 items 3 and 4 mark "classify
-current LC spreadsheet columns into person/membership/KPI attributes" and
-"per-function KPI list + natural period" as open TODOs, pending real
-spreadsheets and a confirmed KPI list (referred to as "Epic 2" in the
-ticket). Nobody has supplied that source data into this repo yet.
+This file used to seed three **placeholder** custom fields (shirt size, dietary
+requirements, onboarding complete) so the `attribute` / `attribute_value` mechanism
+could be built and tested before the real list was decided (spec §12 item 3). The
+Tech Lead removed them on 2026-12-22: they showed on everyone's Profile ("About
+you") although nobody had asked for them, and dietary requirements is health
+information the tool shouldn't collect without a reason (Australian Privacy Act:
+sensitive information).
 
-This seed exists so the `attribute` / `attribute_value` / `kpi_record`
-mechanism (migrations, write-path validation, rollup queries) can be built
-and tested now, rather than blocking on that TODO — see
-`docs/data-model.md` for the same reasoning already applied to
-`seed_lookups.py`'s `position`/`function` seed. It is a small, deliberately
-obvious placeholder, not a guess at the real catalog.
+So no custom fields are seeded now. Profile hides "About you" while there are no
+active person fields. When the real list is decided, an admin adds the fields in
+the Admin console (spec §1.5: they're data, not code).
 
-Both `attribute` and `attribute_value` are runtime-editable (spec §1.5), so
-once the real classification/KPI list lands, correcting these rows is an
-admin task done through the app — not a new migration or a code change.
+On databases that already have the placeholders, `make seed` deactivates them.
+They're never deleted: deactivation is the only way to remove an attribute
+(`deactivate_attribute`), and any stored values are kept. Safe to run any number of
+times.
 
-Idempotent: skips any `key` that already exists, so running this more than
-once (`make seed`) is safe.
+The KPI catalog is in `seed_metrics.py` (MVP task 1.6), which retires the
+placeholder KPIs the same way.
 """
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
-from app.models.attribute import Attribute, AttributeAppliesTo, AttributeDataType
-from app.models.kpi import HomeChartDefault
-from app.models.org import Function
-from app.repositories.kpi import set_home_chart_default
+from app.models.attribute import Attribute, AttributeAppliesTo
+from app.repositories.attribute import deactivate_attribute
 
-# --- Non-KPI custom fields (placeholder — spec §12 item 3) -----------------
-CUSTOM_ATTRIBUTES: list[dict[str, object]] = [
-    {
-        "key": "shirt_size",
-        "label": "Shirt size",
-        "applies_to": AttributeAppliesTo.PERSON,
-        "data_type": AttributeDataType.ENUM,
-        "enum_options": ["XS", "S", "M", "L", "XL", "XXL"],
-        "validation": {"required": False},
-    },
-    {
-        "key": "dietary_requirements",
-        "label": "Dietary requirements",
-        "applies_to": AttributeAppliesTo.PERSON,
-        "data_type": AttributeDataType.TEXT,
-        "validation": {"required": False},
-    },
-    {
-        "key": "onboarding_complete",
-        "label": "Onboarding complete",
-        "applies_to": AttributeAppliesTo.MEMBERSHIP,
-        "data_type": AttributeDataType.BOOLEAN,
-        "validation": {"required": False},
-    },
-]
-
-# --- KPI catalog (placeholder — spec §12 item 4) ----------------------------
-KPI_CATALOG: list[dict[str, object]] = [
-    {
-        "key": "ol_signups",
-        "label": "OL Signups",
-        "unit": "count",
-        "data_type": AttributeDataType.NUMBER,
-        "validation": {"required": True, "min": 0},
-    },
-    {
-        "key": "ep_interviews",
-        "label": "EP Interviews",
-        "unit": "count",
-        "data_type": AttributeDataType.NUMBER,
-        "validation": {"required": True, "min": 0},
-    },
-    {
-        "key": "eps_matched",
-        "label": "EPs Matched",
-        "unit": "count",
-        "data_type": AttributeDataType.NUMBER,
-        "validation": {"required": True, "min": 0},
-    },
-]
-
-# --- Homepage chart defaults (placeholder — docs/home-chart.md) -------------
-# function key → KPI key. Replaced once the real per-function KPI list lands
-# (spec §12 item 4); after that, defaults are an admin edit, not a seed change.
-HOME_CHART_DEFAULTS: dict[str, str] = {
-    "ogv": "eps_matched",
-    "ogta_oget": "ep_interviews",
-}
+RETIRED_PLACEHOLDERS: tuple[str, ...] = (
+    "shirt_size",
+    "dietary_requirements",
+    "onboarding_complete",
+)
 
 
-def seed_custom_attributes(session: Session) -> None:
-    existing_keys = set(session.execute(select(Attribute.key)).scalars())
-    for row in CUSTOM_ATTRIBUTES:
-        if row["key"] not in existing_keys:
-            session.add(Attribute(**row))
-
-
-def seed_kpi_catalog(session: Session) -> None:
-    existing_keys = set(session.execute(select(Attribute.key)).scalars())
-    for row in KPI_CATALOG:
-        if row["key"] not in existing_keys:
-            session.add(Attribute(applies_to=AttributeAppliesTo.KPI, **row))
-
-
-def seed_home_chart_defaults(session: Session) -> None:
-    """Runs after the KPI catalog, since a default points at a KPI."""
-    functions = {f.key: f.id for f in session.execute(select(Function)).scalars()}
-    kpis = {
-        a.key: a
-        for a in session.execute(
-            select(Attribute).where(Attribute.applies_to == AttributeAppliesTo.KPI)
-        ).scalars()
-    }
-    for function_key, kpi_key in HOME_CHART_DEFAULTS.items():
-        # Skip rather than fail if either side isn't seeded, and never
-        # overwrite a default an admin has already changed.
-        if function_key not in functions or kpi_key not in kpis:
-            continue
-        if session.get(HomeChartDefault, functions[function_key]) is None:
-            set_home_chart_default(
-                session, function_id=functions[function_key], attribute=kpis[kpi_key]
-            )
+def retire_placeholder_fields(session: Session) -> None:
+    """Deactivate the placeholder custom fields that are still active."""
+    still_active = select(Attribute).where(
+        Attribute.key.in_(RETIRED_PLACEHOLDERS),
+        Attribute.applies_to != AttributeAppliesTo.KPI,
+        Attribute.active.is_(True),
+    )
+    for placeholder in session.execute(still_active).scalars().all():
+        deactivate_attribute(session, attribute_id=placeholder.id)
 
 
 def main() -> None:
     with SessionLocal() as session:
-        seed_custom_attributes(session)
-        session.flush()
-        seed_kpi_catalog(session)
-        session.flush()
-        seed_home_chart_defaults(session)
+        retire_placeholder_fields(session)
         session.commit()
 
 

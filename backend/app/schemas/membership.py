@@ -99,6 +99,16 @@ class CurrentTeamRef(BaseModel):
     name: str
 
 
+class KeyLabel(BaseModel):
+    key: str
+    label: str
+
+
+class EditOptions(BaseModel):
+    positions: list[KeyLabel] = []
+    functions: list[KeyLabel] = []
+
+
 class MembershipDetail(BaseModel):
     membershipId: str
     personName: str
@@ -109,6 +119,18 @@ class MembershipDetail(BaseModel):
     endDate: str | None = None
     currentTeam: CurrentTeamRef | None = None
     teamOptions: list[TeamOption]
+    # "Edit details" (§2A.5): whether the actor may use it here, and what it may offer.
+    canEditDetails: bool = False
+    editOptions: EditOptions = EditOptions()
+
+
+class CorrectDetailsInput(BaseModel):
+    """Fields left out stay as they are. The LC can't change: that's a transfer."""
+
+    positionKey: str | None = None
+    functionKey: str | None = None
+    startDate: date | None = None
+    endDate: date | None = None
 
 
 class ExtendTermInput(BaseModel):

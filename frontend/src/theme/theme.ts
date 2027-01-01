@@ -32,6 +32,8 @@ const BLACK = '#000000'
 const WHITE = '#FFFFFF'
 /** Decorative lines only (table rules, dividers). Component edges use slate instead. */
 const DIVIDER = '#D9DBDF'
+/** Edge of an empty Tracking box: 3.09:1 on white, the lightest that passes WCAG 1.4.11. */
+const QUIET_FIELD_EDGE = '#8F9399'
 
 /** Brand colours. Use them as FILLS, borders, icons and marks, never as text colour. */
 export const brand = {
@@ -39,21 +41,35 @@ export const brand = {
   talent: '#0CB9C1', // Global Talent (oGTa). Black text: 8.73:1
   teacher: '#F48924', // Global Teacher (oGTe). Black text: 8.45:1
   volunteer: '#F85A40', // Global Volunteer (oGV). Black text: 6.53:1
-  purple: '#7552CC', // Member Experience / Talent Management. White text: 5.48:1
+  purple: '#7552CC', // Membership Experience (formerly Talent Management). White text: 5.48:1
   green: '#00c16e', // Black text: 8.85:1
   yellow: '#ffc845', // Black text: 13.60:1
   slate: '#52565E', // Dark gray. White text: 7.36:1, and 7.36:1 as text on white
   canvas: '#f5f5f5', // Light gray, page background. Black text: 19.26:1
 } as const
 
+/**
+ * Line colours when several metrics share a chart, given out in this order (Home and the
+ * Data page, the Metrics field). The dataviz reference palette's 8 slots, with slot 1 swapped
+ * for AIESEC Blue. The order is what keeps neighbouring colours apart for colour-blind
+ * readers: checked with the dataviz `validate_palette.js` on white (no check fails;
+ * worst neighbouring colour-blind ΔE 11.8). Orange, aqua, yellow and magenta are under 3:1
+ * on white, so each line also has its own marker shape, and the table view gives every
+ * number (WCAG 1.4.11 relief). Don't reorder or add a 9th: 8 is the most a chart may show.
+ */
+const chartSeries = ['#037EF3', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'] as const
+
 // Extra theme fields ---------------------------------------------------------
 declare module '@mui/material/styles' {
   interface Palette {
     /** Raw brand colours for marks, dots and fills (see `brand` above). */
     brand: typeof brand
+    /** Line colours for a chart of several metrics, in order (see `chartSeries` above). */
+    chart: typeof chartSeries
   }
   interface PaletteOptions {
     brand?: typeof brand
+    chart?: typeof chartSeries
   }
   interface TypographyVariants {
     /** Marcellus display type. Sign-in headline and product name only. */
@@ -107,6 +123,7 @@ export const theme = createTheme({
       secondary: brand.slate, // quiet text: 7.36:1 on white, 6.7:1 on the canvas
       disabled: alpha(BLACK, 0.38), // disabled controls are exempt from contrast rules
     },
+    chart: chartSeries,
     background: { default: brand.canvas, paper: WHITE },
     divider: DIVIDER,
     action: {
@@ -198,6 +215,11 @@ export const theme = createTheme({
           backgroundColor: WHITE,
           // Field edges need 3:1 against white (WCAG 1.4.11), so use slate, not MUI's default.
           '& .MuiOutlinedInput-notchedOutline': { borderColor: brand.slate },
+          // Empty Tracking boxes (class set by NumberCell) get a lighter edge so a grid of
+          // them doesn't look heavy. #8F9399 is the lightest gray still 3:1 on white
+          // (3.09:1), so the box stays visible to people with low vision. Hover and focus
+          // below still turn it black.
+          '&.cell-empty .MuiOutlinedInput-notchedOutline': { borderColor: QUIET_FIELD_EDGE },
           '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: BLACK },
           '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: BLACK, borderWidth: 2 },
           '&.Mui-error .MuiOutlinedInput-notchedOutline': { borderColor: brand.volunteer, borderWidth: 2 },

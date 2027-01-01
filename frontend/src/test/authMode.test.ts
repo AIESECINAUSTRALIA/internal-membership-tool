@@ -24,6 +24,14 @@ describe('pickAuthMode', () => {
     expect(pickAuthMode({ PROD: false, VITE_AUTH_MODE: 'mock' })).toBe('mock')
   })
 
+  it('allows the local dev sign-in on the dev server', () => {
+    expect(pickAuthMode({ PROD: false, VITE_AUTH_MODE: 'dev' })).toBe('dev')
+  })
+
+  it('never allows the local dev sign-in in a production build', () => {
+    expect(pickAuthMode({ PROD: true, VITE_AUTH_MODE: 'dev' })).toBe('expa')
+  })
+
   it('treats an unknown value like an unset one', () => {
     expect(pickAuthMode({ PROD: true, VITE_AUTH_MODE: 'yes' })).toBe('expa')
     expect(pickAuthMode({ PROD: false, VITE_AUTH_MODE: 'yes' })).toBe('mock')

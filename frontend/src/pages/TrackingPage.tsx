@@ -1,177 +1,217 @@
-import {
-  Avatar,
-  Box,
-  Chip,
-  InputAdornment,
-  List,
-  ListItemAvatar,
-  ListItemButton,
-  ListItemText,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material'
-import SearchIcon from '@mui/icons-material/Search'
-import { useEffect, useMemo, useState } from 'react'
+import { Box, Chip, CircularProgress, Paper, Stack, Tab, Tabs, Typography } from '@mui/material'
+import dayjs from 'dayjs'
+import { useEffect, useState } from 'react'
 
 import { useApi } from '../api/ApiContext'
-import type { FunctionRef, MemberSummaryRow } from '../api/types'
+import type { MemberRole, MemberSummaryRow, MembershipView, MyTrackingMembership } from '../api/types'
 import { useAuth } from '../auth/authContext'
-import { canTrackOthers, distinctFunctions, trackableRoleIds } from '../auth/permissions'
-import { EmptyDataTable } from '../components/EmptyState'
+import { can, canTrackOthers, widestScope } from '../auth/permissions'
 import { OptionToggleGroup } from '../components/OptionToggleGroup'
+import { GoalEditor } from '../components/tracking/GoalEditor'
+import { PersonSearch } from '../components/tracking/PersonSearch'
+import { ScorecardGrid } from '../components/tracking/ScorecardGrid'
+import { TeamWeekTable } from '../components/tracking/TeamWeekTable'
+import { useDiscardGuard } from '../components/tracking/useDiscardGuard'
 import { fullName, roleLabel, shortLabel } from '../lib/labels'
-import { useDebounced } from '../lib/useDebounced'
+import { trackingOrder } from '../lib/tracking'
 
-/** The shape the real KPI table will have (period, value, who recorded it), shown empty
- * until the KPI catalog exists (spec §4.3 TODO). */
-const KPI_TABLE_COLUMNS = ['Period', 'Value', 'Recorded by']
-
-function TrackingTable({ label, note }: { label: string; note: string }) {
-  return (
-    <>
-      <EmptyDataTable label={label} columns={KPI_TABLE_COLUMNS} />
-      <Typography color="text.secondary" sx={{ mt: 1, maxWidth: '65ch' }}>
-        {note}
-      </Typography>
-    </>
-  )
+/** What a role is called in a switcher: its function ("oGV"), or its position for a
+ * role without one. */
+function switcherLabel(role: Pick<MembershipView, 'position' | 'function'>) {
+  return role.function ? shortLabel(role.function.label) : role.position.label
 }
 
 /**
  * Track someone (§2A.6, §3.4): search within scope, pick a person, then pick which of
- * their trackable position/function pairs to view. Reuses `listMembers` for the search
- * (already scoped to the viewer's LC/team), then narrows to rows the actor may track —
- * an approximation until a `kpi_record`-scoped search exists on the real backend.
+ * their trackable roles to view. The search is `PersonSearch` (decision D15).
  */
-function TrackSomeone() {
-  const api = useApi()
-  const { me, actor } = useAuth()
-  const [search, setSearch] = useState('')
-  const debouncedSearch = useDebounced(search)
-  const [candidates, setCandidates] = useState<MemberSummaryRow[]>([])
-  const [selected, setSelected] = useState<MemberSummaryRow | null>(null)
+function TrackSomeone({ guard, onDirtyChange }: TrackingPanelProps) {
+  const [selected, setSelected] = useState<{ row: MemberSummaryRow; roles: MemberRole[] } | null>(null)
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!actor) return
-    let cancelled = false
-    api.listMembers({ search: debouncedSearch, sort: null, page: 0, pageSize: 8, lcId: null }).then((page) => {
-      if (cancelled) return
-      const trackable = page.rows.filter((row) => trackableRoleIds(actor, me!.permissions, row).length > 0)
-      setCandidates(trackable)
-    }, () => {
-      // Couldn't load (e.g. mock-only data under real sign-in): no candidates, not a crash.
-      if (!cancelled) setCandidates([])
-    })
-    return () => {
-      cancelled = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `actor`/`me` change together on sign-in only
-  }, [api, debouncedSearch])
-
-  if (!me || !actor) return null
-
-  const trackableRoles = (row: MemberSummaryRow) => {
-    const ids = new Set(trackableRoleIds(actor, me.permissions, row))
-    return row.roles.filter((role) => ids.has(role.membershipId))
-  }
-
   if (selected) {
-    const roles = trackableRoles(selected)
+    const { roles } = selected
+    const name = fullName(selected.row.firstName, selected.row.lastName)
     const activeRole = roles.find((r) => r.membershipId === selectedRoleId) ?? roles[0]
     return (
       <Stack spacing={2}>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
           <Typography variant="h3" component="p">
-            {fullName(selected.firstName, selected.lastName)}
+            {name}
           </Typography>
           <Chip
             label="Change person"
             variant="outlined"
-            onClick={() => {
-              setSelected(null)
-              setSelectedRoleId(null)
-            }}
+            onClick={() =>
+              guard(() => {
+                setSelected(null)
+                setSelectedRoleId(null)
+              })
+            }
           />
         </Stack>
         {roles.length > 1 && (
           <OptionToggleGroup
-            value={activeRole?.function?.key ?? null}
-            options={roles
-              .map((r) => r.function)
-              .filter((f): f is FunctionRef => f !== null)
-              .map((fn) => ({ value: fn.key, label: shortLabel(fn.label), ariaLabel: fn.label }))}
-            onChange={(key) => setSelectedRoleId(roles.find((r) => r.function?.key === key)?.membershipId ?? null)}
-            ariaLabel={`${fullName(selected.firstName, selected.lastName)}'s functions`}
+            value={activeRole?.membershipId ?? null}
+            options={roles.map((r) => ({
+              value: r.membershipId,
+              label: switcherLabel(r),
+              ariaLabel: roleLabel(r.position, r.function),
+            }))}
+            onChange={(id) => guard(() => setSelectedRoleId(id))}
+            ariaLabel={`${name}'s functions`}
           />
         )}
-        <TrackingTable
-          label={`${fullName(selected.firstName, selected.lastName)}'s numbers`}
-          note={
-            activeRole
-              ? `${roleLabel(activeRole.position, activeRole.function)}. Entries you record here will be attributed to you as the recorder.`
-              : 'Choose a function above.'
-          }
-        />
+        {activeRole && (
+          <>
+            <Typography color="text.secondary" sx={{ maxWidth: '65ch' }}>
+              {roleLabel(activeRole.position, activeRole.function)}. Numbers you enter here are recorded
+              as entered by you.
+            </Typography>
+            <ScorecardGrid
+              key={activeRole.membershipId}
+              membershipId={activeRole.membershipId}
+              label={`${name}'s numbers`}
+              onDirtyChange={onDirtyChange}
+            />
+          </>
+        )}
       </Stack>
     )
   }
 
   return (
-    <Stack spacing={1.5}>
-      <TextField
-        label="Search people you can track"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> } }}
-        sx={{ maxWidth: 420 }}
+    <PersonSearch
+      onPick={(row, roles) => {
+        setSelected({ row, roles })
+        setSelectedRoleId(roles[0]?.membershipId ?? null)
+      }}
+    />
+  )
+}
+
+interface TrackingPanelProps {
+  /** Runs an action that would drop the grid, asking first if numbers aren't saved. */
+  guard: (action: () => void) => void
+  onDirtyChange: (dirty: boolean) => void
+}
+
+/** What a membership is called in the My tracking switcher: "oGV", or for one that
+ * has ended but can still be fixed, "oGV (ended 30 Nov)". */
+function myRoleLabel(m: MyTrackingMembership): string {
+  const base = m.functionLabel ? shortLabel(m.functionLabel) : m.positionLabel
+  return m.ended && m.endDate ? `${base} (ended ${dayjs(m.endDate).format('D MMM')})` : base
+}
+
+/** The same, in full for screen readers: "Member – Outgoing Global Volunteer (oGV) (ended 30 Nov)". */
+function fullRoleLabel(m: MyTrackingMembership): string {
+  const role = m.functionLabel ? `${m.positionLabel} – ${m.functionLabel}` : m.positionLabel
+  return m.ended && m.endDate ? `${role} (ended ${dayjs(m.endDate).format('D MMM')})` : role
+}
+
+/**
+ * My tracking: your own numbers, one membership at a time, the primary one first.
+ * Includes memberships that ended recently: after a renewal (oGV Jun–Nov, then oGV
+ * Dec–May) the old one's last weeks stay open until the end of the following month,
+ * so they're offered as their own entry (Tech Lead, 2026-12-29).
+ */
+function MyTracking({ guard, onDirtyChange }: TrackingPanelProps) {
+  const api = useApi()
+  const [roles, setRoles] = useState<MyTrackingMembership[] | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api.listMyTrackingMemberships().then(
+      (found) => {
+        if (!cancelled) setRoles(trackingOrder(found.filter((m) => !m.ended)).concat(found.filter((m) => m.ended)))
+      },
+      () => {
+        if (!cancelled) setRoles([])
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api])
+
+  if (roles === null) return <CircularProgress aria-label="Loading" />
+  const active = roles.find((r) => r.id === selectedId) ?? roles[0] ?? null
+  if (!active) return <Typography color="text.secondary">You have no active role to track yet.</Typography>
+  return (
+    <Stack spacing={2}>
+      <OptionToggleGroup
+        value={active.id}
+        options={roles.map((r) => ({
+          value: r.id,
+          label: myRoleLabel(r),
+          ariaLabel: fullRoleLabel(r),
+        }))}
+        onChange={(id) => guard(() => setSelectedId(id))}
+        ariaLabel="Your functions"
       />
-      {debouncedSearch && candidates.length === 0 && (
-        <Typography color="text.secondary">No data exists</Typography>
+      {active.ended && active.endDate && (
+        <Typography color="text.secondary" sx={{ maxWidth: '65ch' }}>
+          This membership ended on {dayjs(active.endDate).format('D MMM YYYY')}. You can still fix its last weeks
+          until the end of the following month.
+        </Typography>
       )}
-      {candidates.length > 0 && (
-        <List aria-label="Search results" sx={{ maxWidth: 480, bgcolor: 'background.paper' }}>
-          {candidates.map((row) => {
-            const roles = trackableRoles(row)
-            return (
-              <ListItemButton
-                key={row.personId}
-                onClick={() => {
-                  setSelected(row)
-                  setSelectedRoleId(roles[0]?.membershipId ?? null)
-                }}
-              >
-                <ListItemAvatar>
-                  <Avatar>{(row.firstName[0] ?? '?').toUpperCase()}</Avatar>
-                </ListItemAvatar>
-                <ListItemText
-                  primary={fullName(row.firstName, row.lastName)}
-                  secondary={roles.map((r) => roleLabel(r.position, r.function)).join(', ')}
-                />
-              </ListItemButton>
-            )
-          })}
-        </List>
-      )}
+      <ScorecardGrid key={active.id} membershipId={active.id} label="Your numbers" onDirtyChange={onDirtyChange} />
     </Stack>
   )
 }
 
+/** The My team tab shows when there's a team to fill in: always for MC users (they
+ * pick an LC first), otherwise when the server lists at least one team. */
+function useHasTrackableTeams(): boolean {
+  const api = useApi()
+  const { me } = useAuth()
+  const everyLc = me ? widestScope(me.permissions, 'kpi_record', 'create') === 'all' : false
+  const [found, setFound] = useState(false)
+
+  useEffect(() => {
+    if (everyLc || !me) return
+    let cancelled = false
+    api.listTrackableTeams().then(
+      (teams) => {
+        if (!cancelled) setFound(teams.length > 0)
+      },
+      () => {
+        if (!cancelled) setFound(false)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, me, everyLc])
+
+  return everyLc || found
+}
+
+type TrackingTab = 'mine' | 'someone' | 'team' | 'goals'
+
 /**
- * Tracking (spec §2A.6): enter and view KPI numbers. What is tracked depends on
- * function (the `attribute` catalog, filtered by function — spec §4.3), which is still
- * a spec TODO, so the tables below are shown in their intended shape but empty.
+ * Tracking (spec §2A.6, MVP step 3): enter and view weekly numbers. Each tab shows
+ * only if the signed-in person may use it. What's tracked depends on the function
+ * (the metric catalog). Rules: docs/design/tracking-and-goals.md.
  */
 export function TrackingPage() {
   const { me, actor } = useAuth()
-  const myFunctions = useMemo(() => (actor ? distinctFunctions(actor) : []), [actor])
-  const [selectedFunctionKey, setSelectedFunctionKey] = useState<string | null>(myFunctions[0]?.key ?? null)
+  const [tab, setTab] = useState<TrackingTab>('mine')
+  const [dirty, setDirty] = useState(false)
+  const { guard, dialog } = useDiscardGuard(dirty)
+  const hasTeams = useHasTrackableTeams()
 
   if (!me || !actor) return null
-  const activeFunction = myFunctions.find((f) => f.key === selectedFunctionKey) ?? myFunctions[0] ?? null
-  const showTrackSomeone = canTrackOthers(me.permissions)
+  const tabs: { value: TrackingTab; label: string }[] = [
+    { value: 'mine', label: 'My tracking' },
+    ...(canTrackOthers(me.permissions) ? [{ value: 'someone' as const, label: 'Track someone' }] : []),
+    ...(hasTeams ? [{ value: 'team' as const, label: 'My team' }] : []),
+    ...(can(me.permissions, 'kpi_goal', 'create') || can(me.permissions, 'function_goal', 'create')
+      ? [{ value: 'goals' as const, label: 'Set goals' }]
+      : []),
+  ]
+  const panelProps = { guard, onDirtyChange: setDirty }
 
   return (
     <Stack spacing={3}>
@@ -180,43 +220,39 @@ export function TrackingPage() {
           Tracking
         </Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '65ch' }}>
-          Enter and view KPI numbers. What you track depends on your function.
+          Enter your numbers each week. An empty box means not reported yet; enter 0 if there was
+          nothing to report.
         </Typography>
       </Box>
 
-      <Paper variant="outlined" component="section" aria-labelledby="my-tracking-title" sx={{ p: 3 }}>
-        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
-          <Typography id="my-tracking-title" variant="h2" component="h2">
-            My tracking
-          </Typography>
-          <OptionToggleGroup
-            value={selectedFunctionKey}
-            options={myFunctions.map((fn) => ({ value: fn.key, label: shortLabel(fn.label), ariaLabel: fn.label }))}
-            onChange={setSelectedFunctionKey}
-            ariaLabel="Your functions"
-          />
-        </Stack>
-        <TrackingTable
-          label="My numbers"
-          note={
-            activeFunction
-              ? `Your numbers for ${shortLabel(activeFunction.label)}. Entries you record here will be attributed to you.`
-              : 'You have no active function to track yet.'
-          }
-        />
-      </Paper>
-
-      {showTrackSomeone && (
-        <Paper variant="outlined" component="section" aria-labelledby="track-someone-title" sx={{ p: 3 }}>
-          <Typography id="track-someone-title" variant="h2" component="h2" sx={{ mb: 2 }}>
-            Track someone
-          </Typography>
-          <Typography color="text.secondary" sx={{ mb: 2, maxWidth: '65ch' }}>
-            Pick a person below you to enter or view their numbers.
-          </Typography>
-          <TrackSomeone />
-        </Paper>
+      {tabs.length > 1 && (
+        <Tabs
+          value={tab}
+          onChange={(_e, next: TrackingTab) => guard(() => setTab(next))}
+          aria-label="Tracking"
+          variant="scrollable"
+          allowScrollButtonsMobile
+        >
+          {tabs.map((t) => (
+            <Tab key={t.value} value={t.value} label={t.label} id={`tracking-tab-${t.value}`} aria-controls="tracking-panel" />
+          ))}
+        </Tabs>
       )}
+
+      <Paper
+        variant="outlined"
+        role={tabs.length > 1 ? 'tabpanel' : 'region'}
+        id="tracking-panel"
+        aria-labelledby={tabs.length > 1 ? `tracking-tab-${tab}` : undefined}
+        aria-label={tabs.length > 1 ? undefined : 'My tracking'}
+        sx={{ p: { xs: 2, sm: 3 } }}
+      >
+        {tab === 'mine' && <MyTracking {...panelProps} />}
+        {tab === 'someone' && <TrackSomeone {...panelProps} />}
+        {tab === 'team' && <TeamWeekTable onDirtyChange={setDirty} />}
+        {tab === 'goals' && <GoalEditor onDirtyChange={setDirty} />}
+      </Paper>
+      {dialog}
     </Stack>
   )
 }

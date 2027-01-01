@@ -186,6 +186,7 @@ def make_kpi_attribute(
     minimum: float = 0,
     label: str = "OL Signups",
     function: Function | None = None,
+    category: str | None = None,
 ) -> Attribute:
     attribute = Attribute(
         key=key,
@@ -196,6 +197,7 @@ def make_kpi_attribute(
         validation={"required": True, "min": minimum},
         function_id=function.id if function else None,
         active=True,
+        category=category,
     )
     session.add(attribute)
     session.flush()

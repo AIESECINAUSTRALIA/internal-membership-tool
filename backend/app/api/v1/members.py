@@ -4,11 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentActor, get_current_actor, get_db
+from app.repositories import admin_people
 from app.repositories import membership as repo
 from app.schemas.membership import (
     ActionResult,
     AddMemberInput,
     AddMemberResult,
+    CorrectDetailsInput,
     ExtendTermInput,
     MemberQuery,
     MembershipDetail,
@@ -120,6 +122,31 @@ def move_to_team(
     actor_contexts = [repo.build_membership_context(db, m) for m in actor.active_memberships]
 
     res = repo.move_to_team(db, actor_contexts, membership_id, payload.teamId)
+    if res["status"] == "ok":
+        db.commit()
+
+    return ActionResult(status=res["status"], message=res.get("message"))
+
+
+@router.post("/{membership_id}/correct", response_model=ActionResult)
+def correct_details(
+    membership_id: int,
+    payload: CorrectDetailsInput,
+    actor: CurrentActor = Depends(get_current_actor),
+    db: Session = Depends(get_db),
+) -> ActionResult:
+    """ "Edit details": fix a mistake in position, function or dates (§2A.5).
+
+    Same rules as the Admin console's Correct; LCVP and above, on people below them.
+    """
+    actor_contexts = [repo.build_membership_context(db, m) for m in actor.active_memberships]
+    correction = admin_people.MembershipCorrection(
+        position_key=payload.positionKey,
+        function_key=payload.functionKey,
+        start_date=payload.startDate,
+        end_date=payload.endDate,
+    )
+    res = admin_people.correct_member_details(db, actor_contexts, membership_id, correction)
     if res["status"] == "ok":
         db.commit()
 

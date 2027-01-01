@@ -68,8 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
 
-      // Mock sign-in happens without leaving the page.
-      await api.signIn()
+      // Mock and dev sign-in happen without leaving the page.
+      await api.signIn(options?.asEmail)
       await reload.current()
     },
     [api],

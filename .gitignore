@@ -111,8 +111,27 @@ Thumbs.db
 *.swp
 *.swo
 *~
-.claude/settings.local.json
+# Claude Code's local folder: settings, working plans and specs, the metrics template.
+# Kept out of git (Tech Lead, 2026-12-09). Anything that must outlast the work goes
+# into docs/ (lasting design decisions: docs/design/).
+.claude/
 
 # AIESEC International's EXPA developer guides: kept out of git (Tech Lead, 2026-11-09).
 # Get them from aies.ec/developer-guides or the MC shared drive.
 12. Dev guides/
+
+# Real data exports (spreadsheets, CSVs from the national dashboard). Never commit.
+/*.xlsx
+/*.csv
+
+# Demo presenters: real names and emails for the demo seed (MVP task 1.7). Never commit.
+backend/app/seeds/presenters.local.csv
+
+# MC's goal sheet export for `make import-goals` (MVP task 1.8): real data. Never commit.
+backend/app/seeds/goals.local.csv
+
+# Firebase CLI's local cache (frontend/firebase.json).
+.firebase/
+
+# Short-lived Google sign-in file that the deploy workflow makes.
+gha-creds-*.json

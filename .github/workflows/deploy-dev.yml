@@ -1,0 +1,148 @@
+# Deploys dev (https://members-dev.aiesecaustralia.org) on every merge to main.
+# How it works, and what to do when it fails: docs/deployment.md.
+#
+# There are no passwords or keys here or in GitHub's settings. GitHub proves to Google which
+# repository and branch this is, and Google lends it a deploy account (infra/50-wif-github.sh).
+#
+# "uses:" lines name an exact commit, not a version tag, because a tag can be moved to
+# different code later. The comment says which version it is.
+name: deploy-dev
+
+on:
+  push:
+    branches: [main]
+  # The "Run workflow" button on GitHub. Deploys both parts, whatever changed.
+  workflow_dispatch:
+
+# One deploy at a time, so two merges can't migrate the database together. If a third merge
+# arrives while one is waiting, GitHub cancels the waiting one: use "Run workflow" after.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: What changed?
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.compare.outputs.backend }}
+      frontend: ${{ steps.compare.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history, to compare with the last push
+      - id: compare
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: .github/scripts/what-changed.sh "$BEFORE" >> "$GITHUB_OUTPUT"
+
+  check-backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    uses: ./.github/workflows/backend.yml
+
+  check-frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    uses: ./.github/workflows/frontend.yml
+
+  deploy-backend:
+    name: Deploy backend
+    needs: [changes, check-backend, check-frontend]
+    # A skipped check is fine (that part didn't change). A failed one stops everything.
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.backend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # lets GitHub vouch for this job to Google
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read the names from infra/env.sh
+        run: .github/scripts/load-names.sh >> "$GITHUB_ENV"
+
+      - name: Build the image
+        run: docker build --target prod --tag "$API_IMAGE:$GITHUB_SHA" backend
+
+      # Fails on serious known security holes that already have a fix. Runs before signing in
+      # to Google, so the scanner never has access to anything. Pinned to exact contents.
+      - name: Scan the image
+        run: |
+          docker save "$API_IMAGE:$GITHUB_SHA" --output "$RUNNER_TEMP/image.tar"
+          docker run --rm --volume "$RUNNER_TEMP/image.tar:/image.tar:ro" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1
+
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER_NAME }}
+          service_account: ${{ env.DEV_DEPLOY_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Push the image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker push "$API_IMAGE:$GITHUB_SHA"
+
+      # Before the new code, so the old code must still work after it
+      # (docs/database-changes.md). If it fails, the old code keeps running.
+      - name: Migrate the database
+        run: |
+          gcloud run jobs update "$DEV_MIGRATE_JOB" --image "$API_IMAGE:$GITHUB_SHA" \
+            --project "$DEV_PROJECT" --region "$REGION" --quiet
+          gcloud run jobs execute "$DEV_MIGRATE_JOB" --wait \
+            --project "$DEV_PROJECT" --region "$REGION" --quiet
+
+      - name: Release the new code
+        run: |
+          gcloud run services update "$API_SERVICE" --image "$API_IMAGE:$GITHUB_SHA" \
+            --project "$DEV_PROJECT" --region "$REGION" --quiet
+
+      - name: Check it answers
+        run: |
+          url="$(gcloud run services describe "$API_SERVICE" \
+            --project "$DEV_PROJECT" --region "$REGION" --format 'value(status.url)')"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 30 \
+            "$url/api/v1/health"
+
+  deploy-frontend:
+    name: Deploy frontend
+    # After the backend, because new pages may need new API routes.
+    needs: [changes, check-backend, check-frontend, deploy-backend]
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - name: Read the names from infra/env.sh
+        run: .github/scripts/load-names.sh >> "$GITHUB_ENV"
+
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER_NAME }}
+          service_account: ${{ env.DEV_DEPLOY_ACCOUNT }}
+
+      # "app" and "dev" are defined in frontend/.firebaserc.
+      - name: Deploy to Firebase Hosting
+        working-directory: frontend
+        run: npx --yes firebase-tools@16.0.1 deploy --only hosting:app --project dev --non-interactive

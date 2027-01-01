@@ -19,7 +19,7 @@ The functions don't commit. The API route commits, so a change and its audit ent
 are saved together or not at all.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -28,7 +28,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
-from app.core.permissions import MembershipContext, can_admin_manage_membership
+from app.core.permissions import (
+    FUNCTION_NEEDED,
+    PRESIDENTIAL_POSITIONS,
+    MembershipContext,
+    can_admin_manage_membership,
+    can_correct_details,
+    can_view_membership,
+    function_for_position,
+)
 from app.core.sessions import revoke_sessions_for_person
 from app.models.membership import Membership, Team, TeamMember
 from app.models.org import LC, Function, Position, Term
@@ -38,6 +46,7 @@ from app.repositories.membership import (
     _audit_actor,
     _position_level,
     _resolve_term_id,
+    build_membership_context,
     effective_position_rank,
     end_memberships_in_other_lcs,
     end_team_rows,
@@ -609,6 +618,11 @@ def assign_membership(
     if pos is None or not pos.active:
         return _rejected("Choose a position that is in use.")
 
+    # Presidents have no function; nobody else gets "president" (Tech Lead, 2026-12-24).
+    function_key, function_refusal = function_for_position(pos.key, function_key)
+    if function_refusal is not None:
+        return _rejected(function_refusal)
+
     fn = None
     if function_key is not None:
         fn = _find_function(session, function_key)
@@ -635,9 +649,9 @@ def assign_membership(
         if team is None or team.lc_id != lc.id or team.function_id != (fn.id if fn else None):
             return _rejected("Choose a team in the same LC and function.")
 
-    resolved_term_id = _resolve_term_id(session, term_id, start_date)
+    resolved_term_id = _resolve_term_id(session, term_id, start_date, lc_type=lc.type)
     if resolved_term_id is None:
-        return _rejected(no_term_message(session, term_id))
+        return _rejected(no_term_message(session, term_id, lc_type=lc.type))
 
     conflict = membership_conflict(
         session,
@@ -735,6 +749,21 @@ def _overlaps_other_lc(
     return session.execute(stmt).first() is not None
 
 
+# Checks the permission on the membership as it would become: (new position, new
+# function id) -> (allowed, rejection reason). Each caller brings its own rule.
+CorrectionCheck = Callable[[Position, int | None], tuple[bool, str | None]]
+
+ADMIN_TEAM_HISTORY_MESSAGE = (
+    "This membership has been in a team of its current function. End it and "
+    "assign a new one instead, so the team history stays right."
+)
+MEMBERS_PAGE_TEAM_HISTORY_MESSAGE = (
+    "This membership has been in a team of its current function, so its function "
+    "can't be changed. To have them work in both functions, add them to the other "
+    "function with Add member."
+)
+
+
 def correct_membership(
     session: Session,
     actor_memberships: Sequence[MembershipContext],
@@ -754,6 +783,177 @@ def correct_membership(
     m = session.get(Membership, membership_id)
     if m is None:
         return _rejected("Membership not found.")
+    old_pos = session.get(Position, m.position_id)
+    if old_pos is None:
+        return _rejected("Membership not found.")
+
+    def admin_check(pos: Position) -> tuple[bool, str | None]:
+        allowed, reason = can_admin_manage_membership(
+            actor_memberships,
+            target_person_id=m.person_id,
+            target_position_key=pos.key,
+            target_position_rank=effective_position_rank(pos),
+            target_lc_id=m.lc_id,
+            adding=False,
+        )
+        return allowed, reason or "You can't change this membership."
+
+    # The hierarchy rule on the membership as it is now (§3.4)...
+    allowed, reason = admin_check(old_pos)
+    if not allowed:
+        return _rejected(reason or "You can't change this membership.")
+
+    # ...and on the position it would become. A function change alone needs no
+    # second check here: an admin's scope is every LC and function.
+    def check_new(new_pos: Position, _new_function_id: int | None) -> tuple[bool, str | None]:
+        return (True, None) if new_pos.id == old_pos.id else admin_check(new_pos)
+
+    return _apply_correction(
+        session,
+        actor_memberships,
+        m,
+        correction,
+        check=check_new,
+        team_history_message=ADMIN_TEAM_HISTORY_MESSAGE,
+        where="on the Admin console",
+    )
+
+
+def correct_member_details(
+    session: Session,
+    actor_memberships: Sequence[MembershipContext],
+    membership_id: int,
+    correction: MembershipCorrection,
+) -> Result:
+    """ "Edit details" on the Members page (spec §2A.5; Tech Lead, 2026-12-22).
+
+    The same rules as the Admin console's Correct (`correct_membership`), with the
+    Members page's permission check instead (`can_correct_details`): LCVP and above,
+    on people ranked below them in their reach, never to a position at or above their
+    own. Someone the actor can't see gets "not found", so ids in other LCs aren't
+    confirmed to exist.
+    """
+    m = session.get(Membership, membership_id)
+    if m is None:
+        return _rejected("Membership not found.")
+    target = build_membership_context(session, m)
+    if not can_view_membership(actor_memberships, target):
+        return _rejected("Membership not found.")
+    if correction.clear_function:
+        return _rejected("Choose a function.")
+
+    # The rule on the membership as it is now, before anything else is looked at.
+    old_pos = session.get(Position, m.position_id)
+    if old_pos is None:
+        return _rejected("Membership not found.")
+    allowed, reason = can_correct_details(
+        actor_memberships,
+        target,
+        new_position_rank=effective_position_rank(old_pos),
+        new_function_id=m.function_id,
+    )
+    if not allowed:
+        return _rejected(reason or "You can't change this membership.")
+
+    # This page lists current members only. A past end date or a future start date
+    # would hide the person where the LCVP can't find them again, so ending early is
+    # left to an admin (final review, 2026-12-22). The Admin console allows both.
+    today = date.today()
+    if correction.end_date is not None and correction.end_date < today:
+        return _rejected(
+            "The end date can't be before today here. To end a membership early, ask an admin."
+        )
+    if correction.start_date is not None and correction.start_date > today:
+        return _rejected(
+            "The start date can't be in the future here: this page lists current members."
+        )
+
+    leads_a_team = (
+        session.execute(select(Team.id).where(Team.leader_membership_id == m.id)).first()
+        is not None
+    )
+
+    def check(new_pos: Position, new_function_id: int | None) -> tuple[bool, str | None]:
+        # A team's leader link points at this membership: changing its position or
+        # function would leave the team led by a Member, or by another function.
+        changes_role = new_pos.id != old_pos.id or new_function_id != m.function_id
+        if leads_a_team and changes_role:
+            return False, (
+                "This person leads a team, so their position and function can't be "
+                "changed here. End this membership and add a new one, or ask an admin."
+            )
+        return can_correct_details(
+            actor_memberships,
+            target,
+            new_position_rank=effective_position_rank(new_pos),
+            new_function_id=new_function_id,
+        )
+
+    return _apply_correction(
+        session,
+        actor_memberships,
+        m,
+        correction,
+        check=check,
+        team_history_message=MEMBERS_PAGE_TEAM_HISTORY_MESSAGE,
+        where="on the Members page",
+    )
+
+
+def _president_function_refusal(
+    session: Session,
+    m: Membership,
+    old_pos: Position,
+    new_pos: Position,
+    correction: MembershipCorrection,
+) -> str | None:
+    """Why this correction breaks "presidents have no function", or None.
+
+    Only looks when the position changes or a function is sent. Demoting a president
+    (who has no function) to a position that needs one must name the function, so the
+    result is never e.g. an LCVP with no function.
+    """
+    position_changed = new_pos.id != old_pos.id
+    if not (position_changed or correction.clear_function or correction.function_key is not None):
+        return None
+    if correction.clear_function:
+        sent_key = None
+    elif correction.function_key is not None:
+        sent_key = correction.function_key
+    elif new_pos.key in PRESIDENTIAL_POSITIONS:
+        sent_key = None  # Becoming a president: the old function simply goes.
+    else:
+        current = session.get(Function, m.function_id) if m.function_id is not None else None
+        sent_key = current.key if current is not None else None
+
+    stored_key, refusal = function_for_position(new_pos.key, sent_key)
+    if refusal is not None:
+        return refusal
+    if position_changed and old_pos.key in PRESIDENTIAL_POSITIONS and stored_key is None:
+        if new_pos.key not in PRESIDENTIAL_POSITIONS:
+            return FUNCTION_NEEDED
+    return None
+
+
+def _apply_correction(
+    session: Session,
+    actor_memberships: Sequence[MembershipContext],
+    m: Membership,
+    correction: MembershipCorrection,
+    *,
+    check: CorrectionCheck,
+    team_history_message: str,
+    where: str,
+) -> Result:
+    """The rules every correction follows, whoever makes it (§2A.2, §2A.5, §5.1).
+
+    Callers check the permission on the membership as it is now; this checks it on
+    the membership as it would become (`check`), then: the level match (§3.6), no
+    function change once it has been in a team (team history, §5.1), dates in order
+    and inside a term of the right level, no overlap with another LC, and no second
+    membership in the same function (`membership_conflict`). It writes one
+    `membership.correct` audit entry, ids and dates only.
+    """
     lc = session.get(LC, m.lc_id)
     old_pos = session.get(Position, m.position_id)
     if lc is None or old_pos is None:
@@ -766,41 +966,25 @@ def correct_membership(
     if owner is not None and owner.status == PersonStatus.INACTIVE:
         return _rejected("Reactivate this person before assigning a membership.")
 
-    # The hierarchy rule on the membership as it is now (§3.4)...
-    allowed, reason = can_admin_manage_membership(
-        actor_memberships,
-        target_person_id=m.person_id,
-        target_position_key=old_pos.key,
-        target_position_rank=effective_position_rank(old_pos),
-        target_lc_id=m.lc_id,
-        adding=False,
-    )
-    if not allowed:
-        return _rejected(reason or "You can't change this membership.")
-
     new_pos = old_pos
     if correction.position_key is not None and correction.position_key != old_pos.key:
         found = _find_position(session, correction.position_key)
         if found is None or not found.active:
             return _rejected("Choose a position that is in use.")
         new_pos = found
-        # ...and on the position it would become.
-        allowed, reason = can_admin_manage_membership(
-            actor_memberships,
-            target_person_id=m.person_id,
-            target_position_key=new_pos.key,
-            target_position_rank=effective_position_rank(new_pos),
-            target_lc_id=m.lc_id,
-            adding=False,
-        )
-        if not allowed:
-            return _rejected(reason or "You can't change this membership.")
-        level_problem = _level_problem(new_pos, lc)
-        if level_problem is not None:
-            return _rejected(level_problem)
+
+    # Presidents have no function (`function_for_position`). Checked only when the
+    # position or function changes, so a date fix never trips over an old row.
+    president_refusal = _president_function_refusal(session, m, old_pos, new_pos, correction)
+    if president_refusal is not None:
+        return _rejected(president_refusal)
 
     new_function_id = m.function_id
-    if correction.clear_function:
+    if new_pos.key in PRESIDENTIAL_POSITIONS and new_pos.id != old_pos.id:
+        new_function_id = None
+    elif correction.clear_function:
+        new_function_id = None
+    elif new_pos.key in PRESIDENTIAL_POSITIONS and correction.function_key is not None:
         new_function_id = None
     elif correction.function_key is not None:
         fn = _find_function(session, correction.function_key)
@@ -810,15 +994,21 @@ def correct_membership(
             return _rejected("Choose a function that is in use.")
         new_function_id = fn.id
 
+    allowed, reason = check(new_pos, new_function_id)
+    if not allowed:
+        return _rejected(reason or "You can't change this membership.")
+
+    if new_pos.id != old_pos.id:
+        level_problem = _level_problem(new_pos, lc)
+        if level_problem is not None:
+            return _rejected(level_problem)
+
     if new_function_id != m.function_id:
         has_team = session.execute(
             select(TeamMember.id).where(TeamMember.membership_id == m.id)
         ).first()
         if has_team is not None:
-            return _rejected(
-                "This membership has been in a team of its current function. End it and "
-                "assign a new one instead, so the team history stays right."
-            )
+            return _rejected(team_history_message)
 
     new_start = correction.start_date or m.start_date
     new_end = correction.end_date or m.end_date
@@ -830,7 +1020,7 @@ def correct_membership(
     new_term_id = m.term_id
     term = session.get(Term, m.term_id)
     if term is None or not (term.start_date <= new_start <= term.end_date):
-        resolved = _resolve_term_id(session, None, new_start)
+        resolved = _resolve_term_id(session, None, new_start, lc_type=lc.type)
         if resolved is None:
             return _rejected("No term covers that start date.")
         new_term_id = resolved
@@ -906,7 +1096,7 @@ def correct_membership(
         action="membership.correct",
         resource_type="membership",
         resource_id=m.id,
-        summary=f"Membership {m.id} corrected on the Admin console: {', '.join(after)}",
+        summary=f"Membership {m.id} corrected {where}: {', '.join(after)}",
         **_audit_actor(actor_memberships),
         diff={"before": before, "after": after},
     )

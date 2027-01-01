@@ -115,6 +115,8 @@ export interface MeResponse {
     }
     team: { id: number; name: string } | null
     start_date: string
+    /** Optional: older backends don't send it. */
+    is_primary?: boolean
     end_date: string | null
   }[]
   permissions: { resource: string; action: string; scope: string }[]
@@ -162,6 +164,7 @@ export function meFromResponse(body: MeResponse, positions: Position[]): Me {
       team: m.team ? { id: String(m.team.id), name: m.team.name } : null,
       startDate: m.start_date,
       endDate: m.end_date,
+      isPrimary: m.is_primary ?? false,
     }
   })
 

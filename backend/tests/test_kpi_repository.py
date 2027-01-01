@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.kpi import KpiSource
 from app.models.membership import Team, TeamMember
 from app.repositories.attribute import AttributeValidationError
-from app.repositories.kpi import record_kpi, sum_by_function
+from app.repositories.kpi import record_kpi, rollup_by_function
 from tests.helpers import (
     YEAR_AGO,
     make_attribute,
@@ -208,7 +208,7 @@ def test_record_kpi_rejects_a_missing_value_on_a_retired_kpi(db_session: Session
         )
 
 
-def test_sum_by_function_returns_correct_totals_within_range(db_session: Session) -> None:
+def test_rollup_by_function_returns_correct_totals_within_range(db_session: Session) -> None:
     lc = make_lc(db_session)
     term = make_term(db_session)
     position = make_position(db_session)
@@ -269,7 +269,7 @@ def test_sum_by_function_returns_correct_totals_within_range(db_session: Session
 
     totals = {
         function_key: total
-        for function_key, _label, total in sum_by_function(
+        for function_key, _label, total in rollup_by_function(
             db_session,
             lc_id=lc.id,
             attribute_id=attribute.id,
@@ -281,7 +281,7 @@ def test_sum_by_function_returns_correct_totals_within_range(db_session: Session
     assert totals == {"test_bd": 15, "test_mkt": 7}
 
 
-def test_sum_by_function_includes_memberships_without_a_function(db_session: Session) -> None:
+def test_rollup_by_function_includes_memberships_without_a_function(db_session: Session) -> None:
     lc = make_lc(db_session)
     term = make_term(db_session)
     position = make_position(db_session)
@@ -316,7 +316,7 @@ def test_sum_by_function_includes_memberships_without_a_function(db_session: Ses
         recorded_by_membership_id=lcp_member.id,
     )
 
-    rows = sum_by_function(
+    rows = rollup_by_function(
         db_session,
         lc_id=lc.id,
         attribute_id=attribute.id,
@@ -366,7 +366,7 @@ def test_retired_kpi_rejects_new_records_but_still_counts_in_rollups(db_session:
             recorded_by_membership_id=membership.id,
         )
 
-    rows = sum_by_function(
+    rows = rollup_by_function(
         db_session,
         lc_id=lc.id,
         attribute_id=attribute.id,

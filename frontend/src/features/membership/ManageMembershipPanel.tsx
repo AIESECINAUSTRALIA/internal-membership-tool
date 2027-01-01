@@ -14,6 +14,7 @@ import {
 } from '@mui/material'
 import { DatePicker } from '@mui/x-date-pickers/DatePicker'
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined'
+import EditOutlined from '@mui/icons-material/EditOutlined'
 import EventRepeatOutlined from '@mui/icons-material/EventRepeatOutlined'
 import PersonAddAlt1Outlined from '@mui/icons-material/PersonAddAlt1Outlined'
 import dayjs, { type Dayjs } from 'dayjs'
@@ -41,6 +42,9 @@ interface Props {
    * function. Not pre-filled — the person's email never reaches the frontend (spec
    * §2A.5), so there's nothing to carry across. */
   onAddFunction: () => void
+  /** Opens "Edit details" for this person (LCVP and above, §2A.5). Left out when the
+   * actor may not edit any of their memberships. */
+  onEditDetails?: () => void
 }
 
 /**
@@ -56,7 +60,7 @@ interface Props {
 /** Shown in place of "Loading…" when the membership's details could not be fetched. */
 const LOAD_ERROR = 'Could not load this membership. Close and try again.'
 
-export function ManageMembershipPanel({ row, teamEligibleRoleIds, termEligibleRoleIds, canAddFunction, onClose, onDone, onAddFunction }: Props) {
+export function ManageMembershipPanel({ row, teamEligibleRoleIds, termEligibleRoleIds, canAddFunction, onClose, onDone, onAddFunction, onEditDetails }: Props) {
   const roleIds = [...new Set([...teamEligibleRoleIds, ...termEligibleRoleIds])]
   const [roleId, setRoleId] = useState(roleIds[0])
 
@@ -73,6 +77,7 @@ export function ManageMembershipPanel({ row, teamEligibleRoleIds, termEligibleRo
       onClose={onClose}
       onDone={onDone}
       onAddFunction={onAddFunction}
+      onEditDetails={onEditDetails}
     />
   )
 }
@@ -88,6 +93,7 @@ function MembershipFields({
   onClose,
   onDone,
   onAddFunction,
+  onEditDetails,
 }: {
   row: MemberSummaryRow
   roleId: string
@@ -99,6 +105,7 @@ function MembershipFields({
   onClose: () => void
   onDone: (message: string) => void
   onAddFunction: () => void
+  onEditDetails?: () => void
 }) {
   const api = useApi()
   const [detail, setDetail] = useState<MembershipDetail | null>(null)
@@ -248,6 +255,15 @@ function MembershipFields({
                     />
                   </Box>
                 )}
+              </>
+            )}
+
+            {onEditDetails && (
+              <>
+                <Divider />
+                <Button startIcon={<EditOutlined />} onClick={onEditDetails} sx={{ alignSelf: 'flex-start' }}>
+                  Edit details (position, function, dates)
+                </Button>
               </>
             )}
 

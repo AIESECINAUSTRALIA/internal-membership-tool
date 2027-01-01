@@ -34,9 +34,8 @@ export interface Position {
   /** President exception (§3.4): may add another holder of the same position. */
   canAddSameRank: boolean
   /**
-   * Frontend assumption, not yet in the spec or schema: presidential positions (LCP,
-   * MCP) use the `presidentOnly` function, and no other position may (spec §2 says the
-   * President function is "for LCP and MCP"). Confirm before the real backend swap.
+   * LCP and MCP. Presidents have no function (Tech Lead, 2026-12-24): their
+   * membership's function is null, and forms show no Function field for them.
    */
   presidential: boolean
   /** Frontend assumption: which default chart the homepage shows (spec §12 #12). */
@@ -49,7 +48,8 @@ export interface FunctionDef {
   key: string
   label: string
   active: boolean
-  /** True only for the President function (see `Position.presidential`). */
+  /** True only for the "President" lookup row. No membership holds it: presidents
+   * have no function (see `Position.presidential`), so forms never offer it. */
   presidentOnly: boolean
 }
 
@@ -141,6 +141,9 @@ export interface MembershipView {
   team: { id: string; name: string } | null
   startDate: IsoDate
   endDate: IsoDate | null
+  /** The person's main membership: Tracking opens on it first (§2A.6). Optional, so
+   * mock data that doesn't set it reads as "not primary". */
+  isPrimary?: boolean
 }
 
 export interface Me {
@@ -212,7 +215,8 @@ export interface AddMemberInput {
   membershipId?: string
   lcId: string
   positionKey: string
-  functionKey: string
+  /** null for an LCP or MCP: presidents have no function. */
+  functionKey: string | null
   /** Required when the chosen position holds a team (`Position.holdsTeam`) and the
    * actor isn't already fixed to one team-scope team. */
   teamId?: string
@@ -323,31 +327,31 @@ export interface MembershipDetail {
   currentTeam: { id: string; name: string } | null
   /** Teams this person could move to, already limited to the viewer's scope. */
   teamOptions: Team[]
+  /** Whether the viewer may use "Edit details" on this membership (LCVP and above, §2A.5). */
+  canEditDetails: boolean
+  /** What "Edit details" may offer: positions below the viewer, functions in their
+   * reach. Both empty when `canEditDetails` is false. The server still checks each choice. */
+  editOptions: { positions: KeyLabel[]; functions: KeyLabel[] }
+}
+
+export interface KeyLabel {
+  key: string
+  label: string
+}
+
+/** "Edit details" (§2A.5): fields left out stay as they are. */
+export interface CorrectDetailsInput {
+  positionKey?: string
+  functionKey?: string
+  startDate?: IsoDate
+  endDate?: IsoDate
 }
 
 // ---------------------------------------------------------------------------
 // Homepage (§2A.4)
 // ---------------------------------------------------------------------------
 
-/** A KPI the homepage chart can plot. */
-export interface KpiRef {
-  key: string
-  label: string
-  unit: string | null
-}
-
-/** Shape and rules: docs/home-chart.md. */
-export interface HomeChart {
-  scope: ChartScope
-  /** The KPI plotted: the one asked for, else the function's default. Null when neither exists. */
-  kpi: KpiRef | null
-  /** What the viewer may pick instead: their function's KPIs plus shared ones. */
-  availableKpis: KpiRef[]
-  title: string
-  period: 'monthly'
-  /** `month` is "YYYY-MM". Empty when there is no KPI or no record: the UI says "No data exists". */
-  points: { month: string; value: number }[]
-}
+// Home reads the Data page's endpoints (`getGva`, `getGvaSeries`): docs/home-page.md.
 
 // ---------------------------------------------------------------------------
 // Admin console (§2A.2, §1.5). Separate area, own sign-in, gated on `admin_console`.
@@ -469,6 +473,187 @@ export interface AdminPersonQuery {
   pageSize: number
 }
 
+/** Someone the local dev sign-in can sign in as (GET /api/v1/auth/dev-personas). */
+export interface DevPersona {
+  email: string
+  fullName: string
+  /** Ready-to-show labels, e.g. "LC Vice President · oGV · Melbourne Uni". */
+  memberships: string[]
+}
+
+// ---------------------------------------------------------------------------
+// Tracking and goals (§2A.6, MVP step 3; docs/design/tracking-and-goals.md)
+// ---------------------------------------------------------------------------
+
+/** One metric a person tracks, with its own limits so a cell can be checked as it's
+ * typed (counts: min 0; NPS: -100 to 100). The server checks again on save. */
+export interface TrackingMetric {
+  key: string
+  label: string
+  unit: string | null
+  description: string | null
+  aggregation: 'sum' | 'average' | 'latest'
+  min: number | null
+  max: number | null
+  /** The heading it's grouped under, e.g. "Events"; null = none (shown under "Other"). */
+  category?: string | null
+}
+
+/** A Monday-to-Sunday week. */
+export interface TrackingWeek {
+  /** The Monday. */
+  start: IsoDate
+  /** The Sunday. */
+  end: IsoDate
+  /** e.g. "14–20 Dec 2026". */
+  label: string
+  /** May the signed-in person enter numbers for this week? */
+  editable: boolean
+  /** Why not, as the server decided it. Null or missing when editable. */
+  lockReason?: TrackingLockReason | null
+}
+
+export type TrackingLockReason = 'not_started' | 'outside_membership' | 'closed' | 'no_permission'
+
+export type TrackingSource = 'self' | 'leader' | 'import' | 'system'
+
+export interface TrackingCell {
+  metric: string
+  week: IsoDate
+  value: number
+  source: TrackingSource
+  /** Came from an import or SONA: shown, never changed in Tracking. */
+  locked: boolean
+}
+
+/** One membership's scorecard: metrics × weeks. A cell missing from `cells` is blank,
+ * meaning "not reported" (never 0). */
+export interface TrackingGrid {
+  membershipId: string
+  access: 'self' | 'leader'
+  metrics: TrackingMetric[]
+  weeks: TrackingWeek[]
+  cells: TrackingCell[]
+  /** The member's own goal for each week, where one is set. */
+  weeklyGoals: { metric: string; week: IsoDate; value: number }[]
+}
+
+/** One changed cell. `value: null` clears it. */
+export interface TrackingCellChange {
+  week: IsoDate
+  metric: string
+  value: number | null
+}
+
+/** One of your own memberships offered in My tracking: active, or ended recently enough
+ * that its last weeks can still be changed (a renewal leaves the old one open until the
+ * end of the following month; Tech Lead, 2026-12-29). */
+export interface MyTrackingMembership {
+  id: string
+  positionLabel: string
+  functionLabel: string | null
+  lcName: string
+  startDate: IsoDate
+  endDate: IsoDate | null
+  isPrimary: boolean
+  ended: boolean
+}
+
+export interface TrackableTeam {
+  teamId: string
+  name: string
+  functionLabel: string
+  lcShortCode: string | null
+}
+
+export interface TeamWeekRow {
+  membershipId: string
+  name: string
+  positionLabel: string
+  access: 'self' | 'leader'
+  editable: boolean
+  /** metric key -> value; a missing key is blank. */
+  cells: Record<string, number>
+  lockedMetrics: string[]
+}
+
+/** A team's numbers for one week: people × metrics. */
+export interface TeamWeek {
+  teamId: string
+  teamName: string
+  week: TrackingWeek
+  metrics: TrackingMetric[]
+  rows: TeamWeekRow[]
+}
+
+/** One changed row of the team table. `null` clears a cell. */
+export interface TeamWeekChange {
+  membershipId: string
+  values: Record<string, number | null>
+}
+
+/** A refused team save names the row (by membership id) so the table can point at it. */
+export type TeamSaveResult =
+  | { status: 'ok' }
+  | { status: 'rejected'; message: string; membershipId: string | null }
+
+/** Whose goal: a function of an LC, a team, or one membership. */
+export type GoalTarget =
+  | { level: 'function'; lcId: string; functionId: string }
+  | { level: 'team'; lcId: string; teamId: string }
+  | { level: 'member'; lcId: string; membershipId: string }
+
+/** What the signed-in person may set goals for. People are picked with the Track
+ * someone search instead. */
+export interface GoalTargets {
+  functions: { lcId: string; functionId: string; label: string }[]
+  teams: { lcId: string; teamId: string; label: string }[]
+}
+
+export interface GoalMetric {
+  key: string
+  label: string
+  unit: string | null
+  aggregation: 'sum' | 'average' | 'latest'
+  min: number | null
+  max: number | null
+  /** The heading it's grouped under, e.g. "Events"; null = none (shown under "Other"). */
+  category?: string | null
+  /** False for a function that doesn't own this number: only the owner's goal counts. */
+  owned: boolean
+  ownerLabel: string | null
+}
+
+/** One target's goals by month, at exactly its level. */
+export interface GoalSheet {
+  level: GoalTarget['level']
+  metrics: GoalMetric[]
+  /** The 1st of each month shown. */
+  months: IsoDate[]
+  goals: { metric: string; month: IsoDate; value: number }[]
+  /** Goals set for one specific week (its Monday), for weeks whose Monday is in
+   * `months`. Each replaces the month's spread-out figure for that week only. */
+  weekGoals: { metric: string; week: IsoDate; value: number }[]
+  canEdit: boolean
+}
+
+/** One changed goal. `value` null or 0 removes it; `per: 'week'` is converted to a
+ * monthly goal (count metrics only). */
+export interface GoalChange {
+  metric: string
+  month: IsoDate
+  value: number | null
+  per: 'month' | 'week'
+}
+
+/** One changed week goal. `week` is the Monday. `value` null removes it (the week goes
+ * back to the month's goal); 0 is kept and means "no goal this week". */
+export interface WeekGoalChange {
+  metric: string
+  week: IsoDate
+  value: number | null
+}
+
 // ---------------------------------------------------------------------------
 // The one interface every page uses
 // ---------------------------------------------------------------------------
@@ -477,11 +662,15 @@ export interface Api {
   // Session
   /** The signed-in person, or null when signed out or the session expired. */
   getMe(): Promise<Me | null>
-  /** 'expa' for real sign-in (api/expaSession.ts); unset means the development
-   * placeholder (the mock). The sign-in page shows the matching button (§2A.3). */
-  readonly signInMethod?: 'mock' | 'expa'
-  /** Mock: signs in as a persona. EXPA: leaves for EXPA's sign-in page (§2A.3, §9). */
-  signIn(): Promise<void>
+  /** 'expa' for real sign-in (api/expaSession.ts); 'dev' for the local dev sign-in
+   * (api/devSession.ts); unset means the development placeholder (the mock). The
+   * sign-in page shows the matching buttons (§2A.3). */
+  readonly signInMethod?: 'mock' | 'expa' | 'dev'
+  /** Mock: signs in as a persona. EXPA: leaves for EXPA's sign-in page (§2A.3, §9).
+   * Dev: signs in as the seeded person with this email (`asEmail` is required). */
+  signIn(asEmail?: string): Promise<void>
+  /** Dev sign-in only: who you can sign in as. */
+  listDevPersonas?(): Promise<DevPersona[]>
   signOut(): Promise<void>
   /** Calls `listener` whenever the signed-in identity may have changed outside the app's
    * own signIn/signOut (e.g. an API call finding the session expired). Returns
@@ -506,10 +695,38 @@ export interface Api {
   getMembershipDetail(membershipId: string): Promise<MembershipDetail>
   extendTerm(membershipId: string, newEndDate: IsoDate): Promise<ActionResult>
   moveToTeam(membershipId: string, teamId: string): Promise<ActionResult>
+  /** "Edit details": fix a mistake in position, function or dates (§2A.5). */
+  correctMemberDetails(membershipId: string, changes: CorrectDetailsInput): Promise<ActionResult>
 
-  // Homepage
-  /** `kpiKey` picks a KPI; omit it for the function default. Never changes whose data. */
-  getHomeChart(kpiKey?: string): Promise<HomeChart>
+  // Tracking (§2A.6). Reads throw when the membership or team can't be seen; writes
+  // never throw, a failure comes back as a rejection.
+  /** `weeks` weeks (default 6) ending with the week holding `end` (default today). */
+  getTrackingGrid(membershipId: string, end?: IsoDate, weeks?: number): Promise<TrackingGrid>
+  /** Save only the changed cells, all or nothing. */
+  saveTracking(membershipId: string, changes: TrackingCellChange[]): Promise<ActionResult>
+  /** Teams whose numbers you may enter. MC users pass an LC. */
+  listTrackableTeams(lcId?: string): Promise<TrackableTeam[]>
+  /** Your own memberships for My tracking, including ones that just ended. */
+  listMyTrackingMemberships(): Promise<MyTrackingMembership[]>
+  /** A team's numbers for the week holding `week`. */
+  getTeamWeek(teamId: string, week: IsoDate): Promise<TeamWeek>
+  /** Save the changed rows of a team's week, all or nothing. */
+  saveTeamWeek(teamId: string, week: IsoDate, rows: TeamWeekChange[]): Promise<TeamSaveResult>
+
+  // Goals (MVP section 11)
+  getGoalTargets(lcId?: string): Promise<GoalTargets>
+  /** Default range: the current term. */
+  getGoals(target: GoalTarget, start?: IsoDate, end?: IsoDate): Promise<GoalSheet>
+  saveGoals(target: GoalTarget, changes: GoalChange[], weekChanges?: WeekGoalChange[]): Promise<ActionResult>
+
+  // Data page: goal vs actual (MVP step 5, docs/data-page.md). An empty view means
+  // "my default view" (MC: Australia, LCP: their LC, LCVP/TL: their function).
+  getGva(view: GvaView, start: IsoDate, end: IsoDate): Promise<GvaReport>
+  getGvaBreakdown(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaBreakdown>
+  /** `grain: 'month'` gives month by month for any metric (Home's chart). */
+  getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate, grain?: 'month'): Promise<GvaSeries>
+  /** Unique people per product and stage, asked from EXPA live; rejects (503) when EXPA can't answer. */
+  getExchangePeople(start: IsoDate, end: IsoDate): Promise<ExchangePeople>
 
   // Admin console: LCs (§2A.2, §1.5). Each change needs `manage` on `lc`.
   /** Every LC including inactive ones; `getReferenceData()` lists active LCs only. */
@@ -560,4 +777,142 @@ export interface Api {
   listAttributes(): Promise<CatalogAttribute[]>
   createAttribute(input: CreateAttributeInput): Promise<ActionResult>
   updateAttribute(attributeId: string, changes: UpdateAttributeInput): Promise<ActionResult>
+}
+
+// ---------------------------------------------------------------------------
+// Data page: goal vs actual (MVP step 5, docs/data-page.md)
+// ---------------------------------------------------------------------------
+
+/** A level on the Data page. `no_team` is only a breakdown row ("Not in a team"). */
+export type GvaLevel = 'australia' | 'lc' | 'function' | 'team' | 'no_team' | 'member'
+
+/** Which view to open: a level and the ids it needs. Empty = the person's default view. */
+export interface GvaView {
+  level?: Exclude<GvaLevel, 'no_team'>
+  lcId?: string
+  functionId?: string
+  teamId?: string
+  membershipId?: string
+}
+
+/** A view (or a breakdown row you can open), with its name. */
+export interface GvaTarget {
+  level: GvaLevel
+  lcId: string | null
+  functionId: string | null
+  teamId: string | null
+  membershipId: string | null
+  label: string
+}
+
+/** One metric's goal vs actual. `gva` is a ratio (1.3 = 130%); null shows as "–". */
+export interface GvaLine {
+  metricKey: string
+  label: string
+  unit: string | null
+  aggregation: 'sum' | 'average' | 'latest'
+  lowerIsBetter: boolean
+  goal: number | null
+  actual: number | null
+  gva: number | null
+  gap: number | null
+  /** The catalog heading (Outreach, Exchange, Process times…), for Home's metric picker. */
+  category: string | null
+  /** EXPA and SONA lines: the view's functions that use the number. Empty for tracked
+   * lines, which sit in their function's group. */
+  functionKeys: string[]
+}
+
+/** One function's productivity table. `score` is the Productivity Score (a ratio). */
+export interface GvaGroup {
+  functionId: string
+  functionKey: string
+  label: string
+  score: number | null
+  lines: GvaLine[]
+  /** The metric Home's chart opens on when this function is picked, or null. */
+  homeMetricKey: string | null
+  /** Which metrics may share a chart with this function's (docs/data-page.md); null: only its own. */
+  chartGroup: ChartGroup | null
+}
+
+/**
+ * A function's chart group. Exchange and Partnerships are separate sales funnels;
+ * `joinsAny` (Marketing) may be compared with either.
+ */
+export interface ChartGroup {
+  key: string
+  joinsAny: boolean
+}
+
+export interface GvaConversion {
+  product: string
+  fromStage: string
+  toStage: string
+  rate: number | null
+}
+
+export interface GvaReport {
+  start: IsoDate
+  end: IsoDate
+  target: GvaTarget
+  /** The breadcrumb, outermost first, ending with `target`. */
+  path: GvaTarget[]
+  productivity: GvaGroup[]
+  performance: GvaLine[]
+  conversions: GvaConversion[]
+  /** When EXPA numbers were last synced; null if never. */
+  lastSyncedAt: string | null
+  /** The metric Home's chart opens on: the view's function default, null for LC and
+   * Australia views (step 7, docs/home-page.md). */
+  homeMetricKey: string | null
+}
+
+export interface GvaBreakdownRow {
+  /** null for a row that can't be opened ("Not in a team"). */
+  target: GvaTarget | null
+  label: string
+  headcount: number
+  goal: number | null
+  actual: number | null
+  gva: number | null
+  gap: number | null
+}
+
+export interface GvaBreakdown {
+  level: 'lc' | 'function' | 'team' | 'member' | 'none'
+  metric: GvaLine
+  rows: GvaBreakdownRow[]
+}
+
+export interface GvaPoint {
+  start: IsoDate
+  end: IsoDate
+  actual: number | null
+  goal: number | null
+}
+
+export interface GvaSeries {
+  grain: 'week' | 'month'
+  points: GvaPoint[]
+}
+
+export interface ExchangePeopleCell {
+  product: string
+  stage: string
+  people: number
+}
+
+export interface ExchangePeopleOffice {
+  lcId: string
+  name: string
+  isAustralia: boolean
+  people: ExchangePeopleCell[]
+}
+
+export interface ExchangePeople {
+  start: IsoDate
+  end: IsoDate
+  fetchedAt: string
+  offices: ExchangePeopleOffice[]
 }

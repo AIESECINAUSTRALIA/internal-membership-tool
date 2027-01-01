@@ -19,19 +19,23 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.permissions import (
     POSITION_RANKS,
+    PRESIDENT_FUNCTION_KEY,
     PRESIDENTIAL_POSITIONS,
+    TEAM_LEADER_POSITION,
     MembershipContext,
     can_add_member,
+    can_correct_details,
     can_extend_term,
     can_move_to_team,
     can_view_membership,
+    function_for_position,
     get_acting_membership,
     home_chart_scope,
     position_level,
     resolve_widest_scope,
 )
 from app.models.membership import Membership, Team, TeamMember
-from app.models.org import LC, Function, Position, Term
+from app.models.org import LC, Function, LCType, Position, Term
 from app.models.person import SIGN_IN_BLOCKED, Person, PersonStatus
 from app.repositories.lc import refresh_person_timezone
 
@@ -86,7 +90,7 @@ def get_active_memberships_for_person(
 # The three helpers below read a position's settings from the `position` table,
 # which admins edit on the Positions & functions screen (DEV-0049). Each falls back
 # to the hardcoded spec §2 values (by key) only while the column is still empty,
-# e.g. on a database that hasn't run migration b4e81d2c9a07 yet.
+# e.g. for a position an admin added without filling them in.
 
 
 def effective_position_rank(pos: Position | None) -> int:
@@ -164,31 +168,61 @@ def _audit_actor(actor_memberships: Sequence[MembershipContext]) -> dict[str, in
     }
 
 
-def _resolve_term_id(session: Session, term_id: int | None, start_date: date) -> int | None:
+def _term_level(lc_type: LCType) -> str:
+    """The `term.level` that suits an entity: 'lc' for an LC, 'mc' for the MC."""
+    return "mc" if lc_type == LCType.MC else "lc"
+
+
+def _term_suits(term: Term, lc_type: LCType) -> bool:
+    """A term suits an entity if its level matches, or it has no level (any level)."""
+    return term.level is None or term.level == _term_level(lc_type)
+
+
+def _resolve_term_id(
+    session: Session, term_id: int | None, start_date: date, *, lc_type: LCType
+) -> int | None:
     """The term a new membership belongs to, or None if there isn't a valid one.
 
-    An explicit `term_id` must exist and cover `start_date` (callers turn None into
-    a message with `no_term_message`); otherwise the term covering `start_date`
-    (the latest-starting one if several overlap; the newest-created one if
-    they also start on the same day, so the choice is never arbitrary).
+    Only terms of the entity's level count (`term.level`; NULL counts for both).
+    This matters because MC terms (1 Aug – 31 Jul) overlap LC terms: without it,
+    an LC member added in September would land in the MC term.
+
+    An explicit `term_id` must exist, suit `lc_type` and cover `start_date`
+    (callers turn None into a message with `no_term_message`). Otherwise the term
+    covering `start_date` (the latest-starting one if several overlap; the
+    newest-created one if they also start on the same day, so the choice is never
+    arbitrary).
     """
     if term_id is not None:
         term = session.get(Term, term_id)
-        covers = term is not None and term.start_date <= start_date <= term.end_date
-        return term_id if covers else None
+        fits = (
+            term is not None
+            and _term_suits(term, lc_type)
+            and term.start_date <= start_date <= term.end_date
+        )
+        return term_id if fits else None
     stmt = (
         select(Term.id)
-        .where(Term.start_date <= start_date, Term.end_date >= start_date)
+        .where(
+            Term.start_date <= start_date,
+            Term.end_date >= start_date,
+            or_(Term.level.is_(None), Term.level == _term_level(lc_type)),
+        )
         .order_by(Term.start_date.desc(), Term.id.desc())
         .limit(1)
     )
     return session.execute(stmt).scalar_one_or_none()
 
 
-def no_term_message(session: Session, term_id: int | None) -> str:
+def no_term_message(session: Session, term_id: int | None, *, lc_type: LCType) -> str:
     """The rejection text for when `_resolve_term_id` finds no term."""
+    term = session.get(Term, term_id) if term_id is not None else None
+    if term is not None and not _term_suits(term, lc_type):
+        if lc_type == LCType.MC:
+            return "The chosen term is an LC term. Choose an MC term."
+        return "The chosen term is an MC term. Choose an LC term."
     # A term that exists but doesn't cover the start date gets its own wording.
-    if term_id is not None and session.get(Term, term_id) is not None:
+    if term is not None:
         return "The start date isn't inside the chosen term."
     return "No term covers that start date."
 
@@ -326,8 +360,14 @@ def end_team_rows(session: Session, *, membership_id: int, end_date: date) -> No
     session.flush()
 
 
-def build_membership_context(session: Session, membership: Membership) -> MembershipContext:
-    """Build a MembershipContext helper for permission evaluations."""
+def build_membership_context(
+    session: Session, membership: Membership, as_of: date | None = None
+) -> MembershipContext:
+    """Build a MembershipContext helper for permission evaluations.
+
+    The team is the one the member is in on `as_of` (default today). Tracking passes
+    the week being entered, so a leader can fix a week from before a team move.
+    """
     pos = session.get(Position, membership.position_id)
     pos_key = pos.key if pos else "member"
     rank = effective_position_rank(pos)
@@ -339,12 +379,12 @@ def build_membership_context(session: Session, membership: Membership) -> Member
     func = session.get(Function, membership.function_id) if membership.function_id else None
     func_key = func.key if func else None
 
-    # Current team lookup
-    today = date.today()
+    # Team lookup, as of the given day
+    day = as_of or date.today()
     stmt = select(TeamMember).where(
         TeamMember.membership_id == membership.id,
-        TeamMember.start_date <= today,
-        or_(TeamMember.end_date.is_(None), TeamMember.end_date >= today),
+        TeamMember.start_date <= day,
+        or_(TeamMember.end_date.is_(None), TeamMember.end_date >= day),
     )
     team_member = session.execute(stmt).scalars().first()
     team_id = team_member.team_id if team_member else None
@@ -563,6 +603,11 @@ def add_member(
     if not pos.active:
         return {"status": "rejected", "message": "That position is inactive."}
 
+    # Presidents have no function; nobody else gets "president" (Tech Lead, 2026-12-24).
+    function_key, function_refusal = function_for_position(pos.key, function_key)
+    if function_refusal is not None:
+        return {"status": "rejected", "message": function_refusal}
+
     func = None
     if function_key:
         func = session.execute(
@@ -594,9 +639,12 @@ def add_member(
         if team is None or team.lc_id != lc.id or team.function_id != (func.id if func else None):
             return {"status": "rejected", "message": "Choose a team in the same LC and function."}
 
-    resolved_term_id = _resolve_term_id(session, term_id, start_date)
+    resolved_term_id = _resolve_term_id(session, term_id, start_date, lc_type=lc.type)
     if resolved_term_id is None:
-        return {"status": "rejected", "message": no_term_message(session, term_id)}
+        return {
+            "status": "rejected",
+            "message": no_term_message(session, term_id, lc_type=lc.type),
+        }
 
     clean_email = email.strip().lower()
 
@@ -688,10 +736,57 @@ def add_member(
         diff={"after": {"lc_id": lc.id, "position_id": pos.id, "start_date": str(start_date)}},
     )
 
+    if team_id and pos.key == TEAM_LEADER_POSITION:
+        _lead_team_if_unled(session, team_id, new_membership, actor_memberships)
+
     # Timezone follows the person's most recent membership (spec §4.1).
     refresh_person_timezone(session, person_id=person.id, as_of=start_date)
 
     return {"status": "created"}
+
+
+def _lead_team_if_unled(
+    session: Session,
+    team_id: int,
+    membership: Membership,
+    actor_memberships: Sequence[MembershipContext],
+) -> None:
+    """Make a newly added TL the leader of their team, if it has no current leader
+    (Tech Lead, 2026-12-24).
+
+    `team.leader_membership_id` is what Add member's team picker shows and what Edit
+    details checks before moving a TL. A team keeps a leader who is still there:
+    replacing one is a deliberate act, not a side effect of adding someone. But a
+    leader whose membership ended before the new TL starts has left, and this is the
+    only way the slot is ever filled again.
+    """
+    team = session.get(Team, team_id)
+    if team is None:
+        return
+    old_leader_id = team.leader_membership_id
+    if old_leader_id is not None:
+        old_leader = session.get(Membership, old_leader_id)
+        has_left = (
+            old_leader is not None
+            and old_leader.end_date is not None  # open-ended: still there
+            and old_leader.end_date < membership.start_date
+        )
+        if not has_left:
+            return
+    team.leader_membership_id = membership.id
+    session.flush()
+    record_audit(
+        session,
+        action="team.set_leader",
+        resource_type="team",
+        resource_id=team.id,
+        summary="Team leader set when a Team Leader was added",
+        **_audit_actor(actor_memberships),
+        diff={
+            "before": {"leader_membership_id": old_leader_id},
+            "after": {"leader_membership_id": membership.id},
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -814,7 +909,8 @@ def get_membership_detail(
 
     # Same LC isolation as the list (§2A.5). Callers see "not found" either way, so
     # ids in other LCs are not confirmed to exist.
-    if not can_view_membership(actor_memberships, build_membership_context(session, m)):
+    target = build_membership_context(session, m)
+    if not can_view_membership(actor_memberships, target):
         return None
 
     person = session.get(Person, m.person_id)
@@ -841,6 +937,13 @@ def get_membership_detail(
         teams_stmt = teams_stmt.where(Team.id != curr_team.id)
     team_options = session.execute(teams_stmt).scalars().all()
 
+    can_edit, _ = can_correct_details(
+        actor_memberships,
+        target,
+        new_position_rank=effective_position_rank(pos),
+        new_function_id=m.function_id,
+    )
+
     return {
         "membershipId": str(m.id),
         "personName": person.full_name if person else "",
@@ -863,4 +966,55 @@ def get_membership_detail(
             }
             for t in team_options
         ],
+        "canEditDetails": can_edit,
+        "editOptions": (
+            _edit_options(session, actor_memberships, lc)
+            if can_edit and lc is not None
+            else {"positions": [], "functions": []}
+        ),
+    }
+
+
+def _edit_options(
+    session: Session, actor_memberships: Sequence[MembershipContext], lc: LC
+) -> dict[str, list[dict[str, str]]]:
+    """What "Edit details" may offer (§2A.5): the server still checks every choice.
+
+    Sent with the detail so the dialog doesn't depend on reference data, and so it
+    only lists what the server would accept:
+
+    - positions in use, of the LC's level, ranked below the actor (by rank);
+    - functions in use that the actor's `membership:edit` scope reaches in this LC
+      (all of them for `lc` or wider), by label.
+    """
+    acting = get_acting_membership(actor_memberships)
+    if acting is None:
+        return {"positions": [], "functions": []}
+    level = "mc" if lc.type == LCType.MC else "lc"
+    positions = [
+        p
+        for p in session.execute(select(Position).where(Position.active.is_(True))).scalars()
+        if _position_level(p) == level and effective_position_rank(p) < acting.position_rank
+    ]
+    positions.sort(key=lambda p: (effective_position_rank(p), p.label))
+
+    scope = resolve_widest_scope(actor_memberships, "membership", "edit")
+    # Never "president": presidents have no function (`function_for_position`).
+    functions_stmt = (
+        select(Function)
+        .where(Function.active.is_(True), Function.key != PRESIDENT_FUNCTION_KEY)
+        .order_by(Function.label)
+    )
+    if scope == "function":
+        own_function_ids = [
+            a.function_id
+            for a in actor_memberships
+            if a.lc_id == lc.id and a.function_id is not None
+        ]
+        functions_stmt = functions_stmt.where(Function.id.in_(own_function_ids))
+    functions = session.execute(functions_stmt).scalars().all()
+
+    return {
+        "positions": [{"key": p.key, "label": p.label} for p in positions],
+        "functions": [{"key": f.key, "label": f.label} for f in functions],
     }

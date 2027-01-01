@@ -1,0 +1,43 @@
+{
+  "response": {
+    "o_applied_7": {"doc_count": 40, "applicants": {"value": 30}},
+    "o_applied_8": {"doc_count": 4, "applicants": {"value": 3}},
+    "o_applied_9": {"doc_count": 2, "applicants": {"value": 2}},
+    "o_an_accepted_7": {"doc_count": 10, "applicants": {"value": 9}},
+    "o_matched_7": {"doc_count": 15, "applicants": {"value": 12}},
+    "o_approved_7": {"doc_count": 9, "applicants": {"value": 9}},
+    "o_approval_broken_7": {"doc_count": 3, "applicants": {"value": 3}},
+    "o_realized_7": {"doc_count": 6, "applicants": {"value": 6}},
+    "o_realization_broken_7": {"doc_count": 0, "applicants": {"value": 0}},
+    "o_finished_7": {"doc_count": 1, "applicants": {"value": 1}},
+    "o_completed_7": {"doc_count": 0, "applicants": {"value": 0}},
+    "o_applied_1": {"doc_count": 0, "applicants": {"value": 0}},
+    "i_applied_7": {"doc_count": 0, "applicants": {"value": 0}},
+    "applied_total": {"doc_count": 46, "applicants": {"value": 35}},
+    "open_ogx": {"doc_count": 25},
+    "open_o_programme_7": {"doc_count": 1},
+    "open_icx": {"doc_count": 0, "total_openings": 0},
+    "1496": {
+      "o_applied_7": {"doc_count": 12, "applicants": {"value": 10}},
+      "o_applied_8": {"doc_count": 2, "applicants": {"value": 2}},
+      "o_applied_9": {"doc_count": 1, "applicants": {"value": 1}},
+      "o_an_accepted_7": {"doc_count": 4, "applicants": {"value": 4}},
+      "o_matched_7": {"doc_count": 5, "applicants": {"value": 5}},
+      "o_approved_7": {"doc_count": 3, "applicants": {"value": 3}},
+      "o_realized_7": {"doc_count": 2, "applicants": {"value": 2}},
+      "applied_total": {"doc_count": 15, "applicants": {"value": 13}},
+      "open_ogx": {"doc_count": 7},
+      "open_o_programme_7": {"doc_count": 1}
+    },
+    "656": {
+      "o_applied_7": {"doc_count": 5, "applicants": {"value": 5}},
+      "open_ogx": {"doc_count": 3}
+    },
+    "2460": {
+      "o_applied_7": {"doc_count": 0, "applicants": {"value": 0}},
+      "open_ogx": {"doc_count": 0}
+    }
+  },
+  "cached_at": "2026-12-29T00:00:00Z",
+  "is_cached_response": false
+}

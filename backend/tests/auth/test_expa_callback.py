@@ -181,6 +181,7 @@ def test_successful_callback_creates_session_and_audit(
     assert "__session" in response.headers["set-cookie"]
     # Deployed over https, so the cookie is Secure.
     assert "secure" in response.headers["set-cookie"].lower()
+    assert "samesite=lax" in response.headers["set-cookie"].lower()
 
     db_session.refresh(person)
     assert person.expa_id == fake_expa.expa_id

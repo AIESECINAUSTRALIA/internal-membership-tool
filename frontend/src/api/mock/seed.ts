@@ -42,7 +42,7 @@ export const POSITIONS: Position[] = [
 /** Spec §2 "Functions". A flat list: functions have no rank. */
 export const FUNCTIONS: FunctionDef[] = [
   { key: 'president', label: 'President', active: true, presidentOnly: true },
-  { key: 'tm', label: 'Talent Management (TM)', active: true, presidentOnly: false },
+  { key: 'mx', label: 'Membership Experience (MX)', active: true, presidentOnly: false },
   { key: 'fng', label: 'Finance and Governance (FnG)', active: true, presidentOnly: false },
   { key: 'od', label: 'Organisational Development (OD)', active: true, presidentOnly: false },
   { key: 'ogx', label: 'Outgoing Exchange (oGX)', active: true, presidentOnly: false },
@@ -51,11 +51,13 @@ export const FUNCTIONS: FunctionDef[] = [
   { key: 'ogte', label: 'Outgoing Global Teacher (oGTe)', active: true, presidentOnly: false },
   { key: 'bnm', label: 'Brand and Marketing (BnM)', active: true, presidentOnly: false },
   { key: 'mac', label: 'Marketing and Communications (MaC)', active: true, presidentOnly: false },
+  { key: 'mkt', label: 'Marketing (MKT)', active: true, presidentOnly: false },
   { key: 'events', label: 'Events', active: true, presidentOnly: false },
   { key: 'pm', label: 'Physical Marketing (PM)', active: true, presidentOnly: false },
   { key: 'dm', label: 'Digital Marketing (DM)', active: true, presidentOnly: false },
   { key: 'bd', label: 'Business Development (BD)', active: true, presidentOnly: false },
   { key: 'er', label: 'External Relations (ER)', active: true, presidentOnly: false },
+  { key: 'ewa', label: 'Engage with AIESEC (EwA)', active: true, presidentOnly: false },
 ]
 
 export const LCS: Lc[] = [
@@ -82,7 +84,7 @@ export const TEAMS: Team[] = [
   { id: 'team-usyd-ogv-b', name: 'oGV Team B', lcId: 'lc-usyd', functionKey: 'ogv' },
   { id: 'team-usyd-bnm-a', name: 'BnM Team A', lcId: 'lc-usyd', functionKey: 'bnm' },
   { id: 'team-usyd-ogta-a', name: 'oGTa Team A', lcId: 'lc-usyd', functionKey: 'ogta' },
-  { id: 'team-usyd-tm-a', name: 'TM Team A', lcId: 'lc-usyd', functionKey: 'tm' },
+  { id: 'team-usyd-mx-a', name: 'MX Team A', lcId: 'lc-usyd', functionKey: 'mx' },
   { id: 'team-mu-ogv-a', name: 'oGV Team A', lcId: 'lc-mu', functionKey: 'ogv' },
   { id: 'team-mu-bnm-a', name: 'BnM Team A', lcId: 'lc-mu', functionKey: 'bnm' },
   { id: 'team-unsw-ogv-a', name: 'oGV Team A', lcId: 'lc-unsw', functionKey: 'ogv' },
@@ -132,6 +134,8 @@ const mc = (positionKey: string): MatrixRow[] => [
   row(positionKey, 'analytics_report', 'view', 'all'),
   row(positionKey, 'analytics_report', 'export', 'all'),
   row(positionKey, 'function', 'manage', 'all'), // spec §2A.8: every MC position
+  row(positionKey, 'kpi_goal', 'create', 'all'), // team and member goals (MVP section 11)
+  row(positionKey, 'function_goal', 'create', 'all'),
   row(positionKey, 'odm', 'view', 'all'),
   // Admin console (§2A.2): every MC position, so the capability is never held by one
   // named person. `lc`/`person`/`audit_log` are admin-only resources, distinct from
@@ -151,6 +155,8 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('member', 'member_record', 'edit', 'own'),
   row('member', 'kpi_record', 'view', 'own'),
   row('member', 'kpi_record', 'create', 'own'),
+  // Own corrections, limited to a time window (backend `own_edit_deadline`).
+  row('member', 'kpi_record', 'edit', 'own'),
   // Team Leader: their team. May add and extend, but NOT move people between teams.
   row('team_leader', 'member_record', 'view', 'own'),
   row('team_leader', 'member_record', 'edit', 'own'),
@@ -161,17 +167,23 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('team_leader', 'kpi_record', 'create', 'team'),
   row('team_leader', 'kpi_record', 'edit', 'team'),
   row('team_leader', 'analytics_report', 'view', 'function'),
-  // LC Vice President: read the whole LC, write their own function, add to any function.
+  row('team_leader', 'kpi_goal', 'create', 'team'),
+  // LC Vice President: read the whole LC; add, change and track members and TLs in any
+  // function of their LC (Tech Lead, 2026-12-22). Same rows as the backend matrix.
   row('lcvp', 'member_record', 'view', 'own'),
   row('lcvp', 'member_record', 'edit', 'own'),
   row('lcvp', 'membership', 'view', 'lc'),
   row('lcvp', 'membership', 'create', 'lc'),
-  row('lcvp', 'membership', 'edit', 'function'),
-  row('lcvp', 'team_member', 'edit', 'function'),
+  row('lcvp', 'membership', 'edit', 'lc'),
+  row('lcvp', 'team_member', 'edit', 'lc'),
   row('lcvp', 'kpi_record', 'view', 'lc'),
-  row('lcvp', 'kpi_record', 'create', 'function'),
-  row('lcvp', 'kpi_record', 'edit', 'function'),
+  row('lcvp', 'kpi_record', 'create', 'lc'),
+  row('lcvp', 'kpi_record', 'edit', 'lc'),
   row('lcvp', 'analytics_report', 'view', 'function'),
+  // Goals (Tech Lead, 2026-12-28): team and member goals in any function of the LC,
+  // the function's own goal only for their own function.
+  row('lcvp', 'kpi_goal', 'create', 'lc'),
+  row('lcvp', 'function_goal', 'create', 'function'),
   // LC President: everything in their LC.
   row('lcp', 'member_record', 'view', 'own'),
   row('lcp', 'member_record', 'edit', 'own'),
@@ -184,6 +196,8 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   row('lcp', 'kpi_record', 'edit', 'lc'),
   row('lcp', 'analytics_report', 'view', 'lc'),
   row('lcp', 'analytics_report', 'export', 'lc'),
+  row('lcp', 'kpi_goal', 'create', 'lc'),
+  row('lcp', 'function_goal', 'create', 'lc'),
   row('lcvp', 'odm', 'view', 'lc'),
   row('lcp', 'odm', 'view', 'lc'),
   ...mc('mcd'),
@@ -412,7 +426,7 @@ export function buildSeed(today: IsoDate): MockDb {
   membership('p-riley', 'lc-mc', 'mcvp', 'ogv', null)
 
   person('p-casey') // term ended: signs in, sees the not-allocated page
-  membership('p-casey', 'lc-usyd', 'member', 'tm', 'team-usyd-tm-a', previousWindow)
+  membership('p-casey', 'lc-usyd', 'member', 'mx', 'team-usyd-mx-a', previousWindow)
 
   person('p-priya')
   membership('p-priya', 'lc-usyd', 'team_leader', 'ogta', 'team-usyd-ogta-a')
@@ -431,7 +445,7 @@ export function buildSeed(today: IsoDate): MockDb {
   person('p-mcp')
   membership('p-mcp', 'lc-mc', 'mcp', 'president', null)
   person('p-mcd')
-  membership('p-mcd', 'lc-mc', 'mcd', 'tm', null)
+  membership('p-mcd', 'lc-mc', 'mcd', 'mx', null)
 
   // --- Generated members so the table paginates ---------------------------
   const spread: { lcId: string; fn: string; team: string | null; count: number; leader: boolean }[] = [
@@ -439,7 +453,7 @@ export function buildSeed(today: IsoDate): MockDb {
     { lcId: 'lc-usyd', fn: 'ogv', team: 'team-usyd-ogv-b', count: 6, leader: true },
     { lcId: 'lc-usyd', fn: 'bnm', team: 'team-usyd-bnm-a', count: 5, leader: true },
     { lcId: 'lc-usyd', fn: 'ogta', team: 'team-usyd-ogta-a', count: 4, leader: false },
-    { lcId: 'lc-usyd', fn: 'tm', team: 'team-usyd-tm-a', count: 4, leader: true },
+    { lcId: 'lc-usyd', fn: 'mx', team: 'team-usyd-mx-a', count: 4, leader: true },
     { lcId: 'lc-mu', fn: 'ogv', team: 'team-mu-ogv-a', count: 6, leader: true },
     { lcId: 'lc-mu', fn: 'bnm', team: 'team-mu-bnm-a', count: 4, leader: true },
     { lcId: 'lc-unsw', fn: 'ogv', team: 'team-unsw-ogv-a', count: 5, leader: true },

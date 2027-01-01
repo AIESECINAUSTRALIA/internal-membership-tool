@@ -56,7 +56,7 @@ Everyday commands after that:
 | `make up` | start the stack in the foreground (logs stream; Ctrl-C stops) |
 | `make down` | stop and remove the containers |
 | `make logs` | tail all logs |
-| `make migrate` | apply migrations |
+| `make migrate` | apply migrations. Migrations were squashed into one on 2026-12-09: if it can't find a revision, run `docker compose down -v && make bootstrap` |
 | `make migration name="add teams"` | autogenerate a migration from model changes |
 | `make seed` | load placeholder lookup data |
 | `make test` / `make test-backend` / `make test-frontend` | run test suites |
@@ -206,7 +206,7 @@ Then fill in `.env`:
 **Why there is no live EXPA sign-in on your laptop.** EXPA only accepts
 `https://` redirect URIs, so it can't send the browser back to
 `http://localhost:8000/api/v1/auth/callback`. Live EXPA sign-in is tested on
-the dev environment (`members-dev.aiesecaustralia.org`, against EXPA staging).
+the dev environment (`members-dev.aiesecaustralia.org`).
 Locally, the automated tests cover the sign-in code with EXPA stubbed out
 (`make test`). See [`docs/auth.md`](auth.md), "EXPA backend setup".
 
@@ -215,8 +215,8 @@ Locally, the automated tests cover the sign-in code with EXPA stubbed out
 Per `docs/external-services.md`, the org's secret store is **Bitwarden**, with
 access granted by role via the MC.
 
-- The EXPA developer applications' Application UID and Secret (staging and
-  production, registered from the shared MC EXPA account, DEV-77) live in a
+- The EXPA developer application's Application UID and Secret (registered
+  from the shared MC EXPA account, DEV-77) live in a
   **shared Bitwarden collection** scoped to the dev team. Local development
   doesn't need them. They are set on the deployed environments (see below).
 - A new contributor gets Bitwarden access when they join.
@@ -246,7 +246,7 @@ access granted by role via the MC.
 ### Deployed environments
 
 Deployment is on Google Cloud (design:
-`docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`).
+`docs/design/gcp-deployment.md`).
 
 Real secrets are **never** stored in a file in a deployed environment:
 
@@ -257,8 +257,8 @@ Real secrets are **never** stored in a file in a deployed environment:
 | GitHub Actions | **No GCP secrets.** Workflows sign in to GCP with Workload Identity Federation. Only non-secret *variables* (project IDs, region, WIF provider) live under repo → Settings → Secrets and variables → Actions → Variables |
 | EXPA developer apps | the shared MC EXPA developer account (the origin of the client ids and secrets) |
 
-Local, dev and prod each use **different** values: different databases and different EXPA
-apps (dev uses EXPA staging). Never point local dev at prod.
+Local, dev and prod each use a **different** database. dev and prod share one EXPA app for
+now (`docs/auth.md`). Never point local dev at prod.
 
 ### Sign-in placeholder in deployed environments
 
@@ -314,6 +314,57 @@ Rotate immediately, out of cycle, if a secret is ever committed, pasted into a
 chat or ticket, or otherwise exposed.
 
 ---
+
+## Demo data
+
+`make seed-demo` fills your local database with a fictional AIESEC Australia: 8 LCs
+and the MC, about 105 people, weekly KPI records from June 2026 and goals for MU. It
+takes about 10 seconds. Details: `docs/data-model.md`, "The demo seed".
+
+- Run it after `make bootstrap` (or `make migrate seed`). It refuses if demo data is
+  already there.
+- To see it, use the local dev sign-in (`DEV_LOGIN_ENABLED=true`, `VITE_AUTH_MODE=dev`;
+  `docs/auth.md`, "Local dev sign-in") and pick **Hana Hart**, MU's oGV LCVP. The
+  Members pages, Profile, Tracking, the Data page and Home show the demo.
+- **Exchange numbers are made up** too, so the Data page works without an EXPA token:
+  weekly funnel counts and monthly sign-ups and process times for each LC, with the
+  MC row as their sum. They're only added when no EXPA numbers are stored at all, so
+  they never mix with a real sync. `make expa-sync` replaces them with real ones for
+  the weeks it covers.
+- To start over: `docker compose down -v && make bootstrap && make seed-demo`. This
+  **wipes your local database**.
+- Never run it against a database with real members on it, and never commit
+  `backend/app/seeds/presenters.local.csv`.
+
+## Loading MC's goals
+
+`make import-goals` loads each LC's monthly goals from MC's goal sheet. The goals are
+LC-level targets, not personal data, so they may go onto any database. How it decides
+what to load: `docs/data-model.md`, "Importing MC's goals".
+
+1. Open MC's goal sheet, select the **LC Goals** tab, choose **File → Download → CSV**,
+   and save it as `backend/app/seeds/goals.local.csv`. It is git-ignored: never commit it.
+2. Try it first, saving nothing: `make import-goals year=2026 args=--dry-run`.
+3. Read the report. "Not recognised" lists sheet rows the name map
+   (`backend/app/seeds/goal_sheet_names.csv`) doesn't know: add a line for each, then try
+   again. "LCs not in the database" and "Skipped on purpose" are expected.
+4. Load it: `make import-goals year=2026`. Running it again after MC edits the sheet
+   replaces that year's LC goals.
+
+## Syncing EXPA numbers
+
+`make expa-sync` copies each LC's exchange numbers (opens, applications, approvals…,
+sign-ups, process times) from EXPA into your database. They are aggregates with no
+personal data, so any database may hold them. It needs an EXPA dev token in `.env` as
+`EXPA_ACCESS_TOKEN` (never commit it or paste it anywhere).
+
+1. Try it first, saving nothing: `make expa-sync args=--dry-run`. It takes about 3
+   minutes for the default range (the previous and the current LC term).
+2. Save: `make expa-sync`. Re-running replaces, never duplicates.
+3. After `make migrate` brings in migration `0009`, run `make seed` once so oGX, oGTa and
+   oGTe get their EXPA metrics.
+
+Details, backfilling and what the numbers mean: `docs/exchange-data.md`.
 
 ## Using the real backend for Profile
 

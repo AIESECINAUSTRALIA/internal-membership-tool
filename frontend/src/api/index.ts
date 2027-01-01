@@ -20,10 +20,15 @@
  *   browser sends with API requests. The frontend never receives or stores
  *   EXPA access tokens.
  *
+ * - `dev`: the same real backend as `expa`, but signed in as a seeded person picked
+ *   from a list (`devSession.ts`). Laptop only: needs DEV_LOGIN_ENABLED=true on the
+ *   backend, and production builds never choose it.
+ *
  * The mock never grants real access: it lives only in the browser, and the backend
  * only accepts valid server-side sessions established through EXPA OAuth.
  */
 import { pickAuthMode, type AuthMode } from './authMode'
+import { withDevSession } from './devSession'
 import { withExpaSession } from './expaSession'
 import { createHttpApi } from './http/httpApi'
 import { createMockApi } from './mock/mockApi'
@@ -40,7 +45,7 @@ function personaFromUrl(): PersonaKey | undefined {
 }
 
 function createApi(): Api {
-  if (authMode === 'expa') {
+  if (authMode === 'expa' || authMode === 'dev') {
     // '' = same origin: every request goes to `/api/...` on the site that served
     // the app (the Vite proxy locally, Firebase Hosting when deployed).
     const apiUrl = ''
@@ -53,7 +58,7 @@ function createApi(): Api {
       onUnauthorized: sessionEvents.notify,
     })
 
-    return withExpaSession(httpApi, {
+    const expaApi = withExpaSession(httpApi, {
       apiUrl,
       // `/me` sends each position with its settings from the database. This list is
       // only a fallback for a position sent without them. It is taken straight from
@@ -62,6 +67,8 @@ function createApi(): Api {
       getPositions: async () => (await mock.getReferenceData()).positions,
       subscribeToSessionChanges: sessionEvents.subscribe,
     })
+
+    return authMode === 'dev' ? withDevSession(expaApi, { apiUrl }) : expaApi
   }
 
   return createMockApi({ persona: personaFromUrl() })

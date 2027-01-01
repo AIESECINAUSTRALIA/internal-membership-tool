@@ -2,7 +2,8 @@
  * Real HTTP implementation of the `Api` interface (Spec §2A.5 — ticket DEV-0043).
  *
  * Wired to the real backend so far:
- *   listMembers, addMember, getMembershipDetail, extendTerm, moveToTeam (§2A.5)
+ *   getReferenceData, listMembers, addMember, getMembershipDetail, extendTerm,
+ *   moveToTeam, correctMemberDetails (§2A.5)
  *   getMyCustomFields, updateMyCustomFields, getMyMembershipHistory (Profile, §2A.9 — DEV-0045)
  *
  * Every other method comes from `options.fallback` (today, the mock), so the rest
@@ -15,11 +16,13 @@
  * may have expired or been revoked.
  *
  * URL SHAPE (backend route → frontend method):
+ *   GET  /api/v1/reference/membership-options → getReferenceData
  *   POST /api/v1/members/summary           → listMembers
  *   POST /api/v1/members                   → addMember
  *   GET  /api/v1/members/:id               → getMembershipDetail
  *   POST /api/v1/members/:id/extend-term   → extendTerm
  *   POST /api/v1/members/:id/move-to-team  → moveToTeam
+ *   POST /api/v1/members/:id/correct       → correctMemberDetails
  *   GET  /api/v1/me/custom-fields          → getMyCustomFields
  *   PATCH /api/v1/me/custom-fields         → updateMyCustomFields
  *   GET  /api/v1/me/memberships            → getMyMembershipHistory
@@ -27,14 +30,17 @@
  *                                          → listPeopleAdmin, createPerson, updatePerson, …
  *   GET/POST /api/v1/people/:id/memberships → listPersonMemberships, assignMembership
  *   PATCH /api/v1/memberships/:id, POST …/end → correctMembership, endMembership
+ *   GET/PUT /api/v1/tracking/:membershipId  → getTrackingGrid, saveTracking
+ *   GET /api/v1/tracking/mine → listMyTrackingMemberships
+ *   GET /api/v1/tracking/teams, GET/PUT …/teams/:id → listTrackableTeams, getTeamWeek, saveTeamWeek
+ *   GET /api/v1/goals/targets, GET/PUT /api/v1/goals → getGoalTargets, getGoals, saveGoals
+ *   GET /api/v1/analytics/gva, …/breakdown, …/series → getGva, getGvaBreakdown, getGvaSeries
+ *   GET /api/v1/exchange/people            → getExchangePeople
  */
 
 import type {
   ActionResult,
-  Lc,
   ReferenceData,
-  Team,
-  Term,
   AddMemberInput,
   AddMemberResult,
   Api,
@@ -51,7 +57,26 @@ import type {
   AdminPersonQuery,
   AdminMembershipRow,
   AssignMembershipInput,
+  CorrectDetailsInput,
   CorrectMembershipInput,
+  GoalChange,
+  WeekGoalChange,
+  GoalSheet,
+  GoalTarget,
+  GoalTargets,
+  MyTrackingMembership,
+  TeamSaveResult,
+  TeamWeek,
+  TeamWeekChange,
+  TrackableTeam,
+  TrackingCellChange,
+  TrackingGrid,
+  ExchangePeople,
+  GvaBreakdown,
+  GvaReport,
+  GvaSeries,
+  GvaTarget,
+  GvaView,
 } from '../types'
 
 // ---------------------------------------------------------------------------
@@ -116,6 +141,7 @@ function detailFrom(text: string): string | null {
 interface Transport {
   post<T>(path: string, body: unknown): Promise<T>
   patch<T>(path: string, body: unknown): Promise<T>
+  put<T>(path: string, body: unknown): Promise<T>
   get<T>(path: string): Promise<T>
 }
 
@@ -123,7 +149,7 @@ function createTransport(options: HttpApiOptions): Transport {
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '')
 
   async function request<T>(
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT',
     path: string,
     body?: unknown,
   ): Promise<T> {
@@ -150,6 +176,7 @@ function createTransport(options: HttpApiOptions): Transport {
   return {
     post: (path, body) => request('POST', path, body),
     patch: (path, body) => request('PATCH', path, body),
+    put: (path, body) => request('PUT', path, body),
     get: (path) => request('GET', path),
   }
 }
@@ -207,13 +234,65 @@ function toActionResult(result: { status?: string; message?: string }): ActionRe
   return { status: 'ok' }
 }
 
+/** The Data page's query: the range, then only the view's ids that are set. */
+function gvaParams(view: GvaView, start: IsoDate, end: IsoDate, metricKey?: string): string {
+  const params = new URLSearchParams({ start, end })
+  for (const key of ['level', 'lcId', 'functionId', 'teamId', 'membershipId'] as const) {
+    const value = view[key]
+    if (value) params.set(key, value)
+  }
+  if (metricKey) params.set('metric', metricKey)
+  return params.toString()
+}
+
+/** A Data page target as the backend sends it: numeric ids. */
+interface WireTarget {
+  level: GvaTarget['level']
+  lcId: number | null
+  functionId: number | null
+  teamId: number | null
+  membershipId: number | null
+  label: string
+}
+
+/** A Data page target with the backend's numeric ids turned into the frontend's strings. */
+function gvaTarget(target: WireTarget): GvaTarget {
+  const id = (value: number | null) => (value === null ? null : String(value))
+  return {
+    level: target.level,
+    lcId: id(target.lcId),
+    functionId: id(target.functionId),
+    teamId: id(target.teamId),
+    membershipId: id(target.membershipId),
+    label: target.label,
+  }
+}
+
+/** A goal target as query parameters: the level, its LC and the one id it needs. */
+function goalTargetParams(target: GoalTarget): Record<string, string> {
+  const params: Record<string, string> = { level: target.level, lcId: target.lcId }
+  if (target.level === 'function') params.functionId = target.functionId
+  if (target.level === 'team') params.teamId = target.teamId
+  if (target.level === 'member') params.membershipId = target.membershipId
+  return params
+}
+
+/** A goal target as the backend's JSON body (numeric ids), or null if an id is stale. */
+function goalTargetBody(target: GoalTarget): Record<string, string | number> | null {
+  const numeric = Object.entries(goalTargetParams(target)).map(([key, value]) =>
+    key === 'level' ? ([key, value] as const) : ([key, toDbId(value)] as const),
+  )
+  if (numeric.some(([, value]) => value === null)) return null
+  return Object.fromEntries(numeric) as Record<string, string | number>
+}
+
 // ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
 
 /**
  * Creates an `Api` implementation that:
- * - Calls the real FastAPI backend for the membership-summary and Profile methods.
+ * - Calls the real FastAPI backend for the Membership page, Profile and Admin people methods.
  * - Uses `options.fallback` for everything else (getMe, signIn, signOut, admin, …).
  */
 export function createHttpApi(options: HttpApiOptions): Api {
@@ -223,21 +302,13 @@ export function createHttpApi(options: HttpApiOptions): Api {
     ...options.fallback,
 
     /**
-     * LCs, terms and teams come from the backend, so their ids are real database
-     * ids. Positions and functions still come from the fallback (the mock), even
-     * though the backend now has `GET /api/v1/positions` and `/api/v1/functions`
-     * (DEV-0049): the admin Positions & functions screen and Add member's lists are
-     * not wired to them yet. KNOWN GAP: the mock's keys and the backend's only partly
-     * agree (functions: only `ogv` and `bd` match today). See docs/data-model.md
-     * "Known differences". The signed-in person's own positions are NOT affected:
-     * `/me` sends them with their settings from the database (api/expaSession.ts).
+     * Every list the Membership page and Add member pick from (LCs, terms, teams,
+     * positions, functions) comes from the backend, so ids and keys are the
+     * database's (step 2.1). There is deliberately no fallback to the mock: a failed
+     * call throws, and pages show their not-loaded state instead of mock ids.
      */
     async getReferenceData(): Promise<ReferenceData> {
-      const [fromBackend, local] = await Promise.all([
-        http.get<{ lcs: Lc[]; terms: Term[]; teams: Team[] }>('/api/v1/reference/membership-options'),
-        options.fallback.getReferenceData(),
-      ])
-      return { ...local, lcs: fromBackend.lcs, terms: fromBackend.terms, teams: fromBackend.teams }
+      return http.get<ReferenceData>('/api/v1/reference/membership-options')
     },
 
     // -------------------------------------------------------------------
@@ -293,6 +364,13 @@ export function createHttpApi(options: HttpApiOptions): Api {
       )
       if (result.status === 'ok') return { status: 'ok' }
       return { status: 'rejected', message: result.message ?? 'Unknown error' }
+    },
+
+    async correctMemberDetails(membershipId: string, changes: CorrectDetailsInput): Promise<ActionResult> {
+      const result = await action(() =>
+        http.post<{ status: string; message?: string }>(`${idPath(membershipId)}/correct`, changes),
+      )
+      return toActionResult(result)
     },
 
     async moveToTeam(membershipId: string, teamId: string): Promise<ActionResult> {
@@ -388,6 +466,138 @@ export function createHttpApi(options: HttpApiOptions): Api {
     // -------------------------------------------------------------------
     // Profile — REAL backend (Spec §2A.9)
     // -------------------------------------------------------------------
+
+    // -------------------------------------------------------------------
+    // Tracking and goals — REAL backend (§2A.6, MVP step 3)
+    // The backend sends numeric ids; the frontend keeps ids as strings.
+    // -------------------------------------------------------------------
+
+    async getTrackingGrid(membershipId: string, end?: IsoDate, weeks?: number): Promise<TrackingGrid> {
+      const params = new URLSearchParams()
+      if (end) params.set('end', end)
+      if (weeks) params.set('weeks', String(weeks))
+      const query = params.toString() ? `?${params}` : ''
+      const grid = await http.get<Omit<TrackingGrid, 'membershipId'> & { membershipId: number }>(
+        `/api/v1/tracking/${encodeURIComponent(membershipId)}${query}`,
+      )
+      return { ...grid, membershipId: String(grid.membershipId) }
+    },
+
+    async saveTracking(membershipId: string, changes: TrackingCellChange[]): Promise<ActionResult> {
+      const result = await action(() =>
+        http.put<{ status: string; message?: string }>(`/api/v1/tracking/${encodeURIComponent(membershipId)}`, {
+          changes,
+        }),
+      )
+      return toActionResult(result)
+    },
+
+    async listMyTrackingMemberships(): Promise<MyTrackingMembership[]> {
+      const rows = await http.get<(Omit<MyTrackingMembership, 'id'> & { membershipId: number })[]>(
+        '/api/v1/tracking/mine',
+      )
+      return rows.map(({ membershipId, ...rest }) => ({ ...rest, id: String(membershipId) }))
+    },
+
+    async listTrackableTeams(lcId?: string): Promise<TrackableTeam[]> {
+      const query = lcId ? `?lcId=${encodeURIComponent(lcId)}` : ''
+      const teams = await http.get<(Omit<TrackableTeam, 'teamId'> & { teamId: number })[]>(
+        `/api/v1/tracking/teams${query}`,
+      )
+      return teams.map((team) => ({ ...team, teamId: String(team.teamId) }))
+    },
+
+    async getTeamWeek(teamId: string, week: IsoDate): Promise<TeamWeek> {
+      type Row = Omit<TeamWeek['rows'][number], 'membershipId'> & { membershipId: number }
+      const body = await http.get<Omit<TeamWeek, 'teamId' | 'rows'> & { teamId: number; rows: Row[] }>(
+        `/api/v1/tracking/teams/${encodeURIComponent(teamId)}?week=${encodeURIComponent(week)}`,
+      )
+      return {
+        ...body,
+        teamId: String(body.teamId),
+        rows: body.rows.map((row) => ({ ...row, membershipId: String(row.membershipId) })),
+      }
+    },
+
+    async saveTeamWeek(teamId: string, week: IsoDate, rows: TeamWeekChange[]): Promise<TeamSaveResult> {
+      const ids = rows.map((row) => toDbId(row.membershipId))
+      if (ids.some((id) => id === null)) return { ...STALE_FORM, membershipId: null }
+      const result = await action(() =>
+        http.put<{ status: string; message?: string; membershipId?: number | null }>(
+          `/api/v1/tracking/teams/${encodeURIComponent(teamId)}`,
+          { week, rows: rows.map((row, i) => ({ membershipId: ids[i], values: row.values })) },
+        ),
+      )
+      if (result.status === 'rejected') {
+        const refused = 'membershipId' in result && result.membershipId != null ? String(result.membershipId) : null
+        return { status: 'rejected', message: result.message ?? 'Unknown error', membershipId: refused }
+      }
+      return { status: 'ok' }
+    },
+
+    async getGoalTargets(lcId?: string): Promise<GoalTargets> {
+      const query = lcId ? `?lcId=${encodeURIComponent(lcId)}` : ''
+      const body = await http.get<{
+        functions: { lcId: number; functionId: number; label: string }[]
+        teams: { lcId: number; teamId: number; label: string }[]
+      }>(`/api/v1/goals/targets${query}`)
+      return {
+        functions: body.functions.map((f) => ({ lcId: String(f.lcId), functionId: String(f.functionId), label: f.label })),
+        teams: body.teams.map((t) => ({ lcId: String(t.lcId), teamId: String(t.teamId), label: t.label })),
+      }
+    },
+
+    async getGoals(target: GoalTarget, start?: IsoDate, end?: IsoDate): Promise<GoalSheet> {
+      const params = new URLSearchParams(goalTargetParams(target))
+      if (start) params.set('start', start)
+      if (end) params.set('end', end)
+      return http.get<GoalSheet>(`/api/v1/goals?${params}`)
+    },
+
+    async saveGoals(target: GoalTarget, changes: GoalChange[], weekChanges: WeekGoalChange[] = []): Promise<ActionResult> {
+      const body = goalTargetBody(target)
+      if (body === null) return STALE_FORM
+      const result = await action(() =>
+        http.put<{ status: string; message?: string }>('/api/v1/goals', { target: body, changes, weekChanges }),
+      )
+      return toActionResult(result)
+    },
+
+    async getGva(view: GvaView, start: IsoDate, end: IsoDate): Promise<GvaReport> {
+      type Body = Omit<GvaReport, 'target' | 'path' | 'productivity'> & {
+        target: WireTarget
+        path: WireTarget[]
+        productivity: (Omit<GvaReport['productivity'][number], 'functionId'> & { functionId: number })[]
+      }
+      const body = await http.get<Body>(`/api/v1/analytics/gva?${gvaParams(view, start, end)}`)
+      return {
+        ...body,
+        target: gvaTarget(body.target),
+        path: body.path.map(gvaTarget),
+        productivity: body.productivity.map((group) => ({ ...group, functionId: String(group.functionId) })),
+      }
+    },
+
+    async getGvaBreakdown(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate): Promise<GvaBreakdown> {
+      type Body = Omit<GvaBreakdown, 'rows'> & {
+        rows: (Omit<GvaBreakdown['rows'][number], 'target'> & { target: WireTarget | null })[]
+      }
+      const body = await http.get<Body>(`/api/v1/analytics/breakdown?${gvaParams(view, start, end, metricKey)}`)
+      return { ...body, rows: body.rows.map((row) => ({ ...row, target: row.target ? gvaTarget(row.target) : null })) }
+    },
+
+    async getGvaSeries(view: GvaView, metricKey: string, start: IsoDate, end: IsoDate, grain?: 'month'): Promise<GvaSeries> {
+      const query = gvaParams(view, start, end, metricKey) + (grain ? `&grain=${grain}` : '')
+      return http.get<GvaSeries>(`/api/v1/analytics/series?${query}`)
+    },
+
+    async getExchangePeople(start: IsoDate, end: IsoDate): Promise<ExchangePeople> {
+      type Body = Omit<ExchangePeople, 'offices'> & {
+        offices: (Omit<ExchangePeople['offices'][number], 'lcId'> & { lcId: number })[]
+      }
+      const body = await http.get<Body>(`/api/v1/exchange/people?${new URLSearchParams({ start, end })}`)
+      return { ...body, offices: body.offices.map((office) => ({ ...office, lcId: String(office.lcId) })) }
+    },
 
     async getMyCustomFields(): Promise<CustomField[]> {
       return http.get<CustomField[]>('/api/v1/me/custom-fields')

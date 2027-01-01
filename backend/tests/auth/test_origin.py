@@ -69,4 +69,4 @@ def test_frontend_origin_is_allowed_with_trailing_slash_and_case(
 
 def test_head_requests_skip_the_origin_check() -> None:
     with TestClient(app) as client:
-        assert client.head("/healthz").status_code != 403
+        assert client.head("/api/v1/health").status_code != 403

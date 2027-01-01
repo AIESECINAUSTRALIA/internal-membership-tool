@@ -4,11 +4,11 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useState } from 'react'
 
 import { useApi } from '../../api/ApiContext'
-import type { MemberSummaryRow, MembershipDetail } from '../../api/types'
+import type { CorrectDetailsInput, KeyLabel, MemberSummaryRow, MembershipDetail } from '../../api/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { formatDate, fullName, roleLabel } from '../../lib/labels'
 
-export type ManageKind = 'extend' | 'move'
+export type ManageKind = 'extend' | 'move' | 'details'
 
 interface Props {
   kind: ManageKind
@@ -24,12 +24,26 @@ interface Props {
 const LOAD_ERROR = 'Could not load this membership. Close and try again.'
 
 const TEXT = {
-  extend: { title: 'Extend term', done: 'Term extended' },
-  move: { title: 'Move to team', done: 'Moved to team' },
+  extend: { title: 'Extend term', done: 'Term extended', confirm: 'Extend term' },
+  move: { title: 'Move to team', done: 'Moved to team', confirm: 'Move to team' },
+  details: { title: 'Edit details', done: 'Details saved', confirm: 'Save details' },
 } as const
 
+/** "Edit details" fixes mistakes; a real change of role is a new membership (§5.1). */
+const DETAILS_INFO = 'Use this to fix a mistake. For a real change of role, end this membership and add a new one.'
+
+/** What "Edit details" changed. A field left undefined keeps the loaded value. */
+interface DetailEdits {
+  positionKey?: string
+  functionKey?: string
+  start?: Dayjs | null
+  end?: Dayjs | null
+}
+
+const iso = (value: Dayjs | null | undefined) => (value && value.isValid() ? value.format('YYYY-MM-DD') : null)
+
 /**
- * Extend term and Move to team (spec §2A.5). Both work on ONE membership, because the
+ * Extend term, Move to team and Edit details (spec §2A.5). Both work on ONE membership, because the
  * hierarchy rule compares the specific membership acted on (§3.4). The person may hold
  * several, so a picker appears when more than one is eligible. Both ask for a second
  * confirmation before anything changes.
@@ -40,6 +54,7 @@ export function ManageMembershipDialog({ kind, row, eligibleRoleIds, onClose, on
   const [loaded, setLoaded] = useState<MembershipDetail | null>(null)
   const [newEnd, setNewEnd] = useState<Dayjs | null>(null)
   const [teamId, setTeamId] = useState('')
+  const [edits, setEdits] = useState<DetailEdits>({})
   const [submitted, setSubmitted] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -76,7 +91,36 @@ export function ManageMembershipDialog({ kind, row, eligibleRoleIds, onClose, on
       ? 'Choose a date after the current end date.'
       : ''
   const teamError = !chosenTeam ? 'Choose a team.' : ''
-  const error = kind === 'extend' ? endError : teamError
+
+  // Edit details: each field shows the edit if there is one, else the loaded value.
+  const positionKey = edits.positionKey ?? detail?.position.key ?? ''
+  const functionKey = edits.functionKey ?? detail?.function?.key ?? ''
+  const start = edits.start !== undefined ? edits.start : detail ? dayjs(detail.startDate) : null
+  const end = edits.end !== undefined ? edits.end : currentEnd
+  const detailsChanges: CorrectDetailsInput = {}
+  if (detail) {
+    if (positionKey !== detail.position.key) detailsChanges.positionKey = positionKey
+    if (functionKey && functionKey !== (detail.function?.key ?? '')) detailsChanges.functionKey = functionKey
+    if (iso(start) && iso(start) !== detail.startDate) detailsChanges.startDate = iso(start)!
+    if (iso(end) && iso(end) !== detail.endDate) detailsChanges.endDate = iso(end)!
+  }
+  const detailsError = !iso(start)
+    ? 'Enter a start date.'
+    : !iso(end)
+      ? 'Enter an end date.'
+      : end!.isBefore(start!, 'day')
+        ? 'The end date must be on or after the start date.'
+        : ''
+  const positionLabel = detail?.editOptions.positions.find((p) => p.key === positionKey)?.label ?? detail?.position.label
+  const functionLabel = detail?.editOptions.functions.find((f) => f.key === functionKey)?.label ?? detail?.function?.label
+  // The current position or function may not be offered (e.g. it's no longer in use),
+  // so it's added to the list to keep the select showing what's there now.
+  const positionChoices = detail
+    ? withCurrent(detail.editOptions.positions, { key: detail.position.key, label: detail.position.label })
+    : []
+  const functionChoices = detail ? withCurrent(detail.editOptions.functions, detail.function) : []
+
+  const error = kind === 'extend' ? endError : kind === 'move' ? teamError : detailsError
 
   const review = () => {
     setSubmitted(true)
@@ -90,7 +134,9 @@ export function ManageMembershipDialog({ kind, row, eligibleRoleIds, onClose, on
       const result =
         kind === 'extend'
           ? await api.extendTerm(roleId, newEnd!.format('YYYY-MM-DD'))
-          : await api.moveToTeam(roleId, teamId)
+          : kind === 'move'
+            ? await api.moveToTeam(roleId, teamId)
+            : await api.correctMemberDetails(roleId, detailsChanges)
       if (result.status === 'ok') onDone(TEXT[kind].done)
       else setServerError(result.message)
     } finally {
@@ -107,7 +153,7 @@ export function ManageMembershipDialog({ kind, row, eligibleRoleIds, onClose, on
             <Typography>{personName}</Typography>
             {loadError && <Alert severity="error">{loadError}</Alert>}
             {eligibleRoleIds.length > 1 && (
-              <TextField select label="Membership" value={roleId} onChange={(e) => { setRoleId(e.target.value); setTeamId(''); setNewEnd(null); setSubmitted(false) }} fullWidth>
+              <TextField select label="Membership" value={roleId} onChange={(e) => { setRoleId(e.target.value); setTeamId(''); setNewEnd(null); setEdits({}); setSubmitted(false) }} fullWidth>
                 {eligibleRoleIds.map((id) => {
                   const r = row.roles.find((x) => x.membershipId === id)
                   return <MenuItem key={id} value={id}>{r ? roleLabel(r.position, r.function) : id}</MenuItem>
@@ -145,6 +191,42 @@ export function ManageMembershipDialog({ kind, row, eligibleRoleIds, onClose, on
                 )}
               </>
             )}
+            {kind === 'details' && (
+              <>
+                <Alert severity="info">{DETAILS_INFO}</Alert>
+                {!detail && !loadError && <Typography color="text.secondary">Loading…</Typography>}
+                {detail && (
+                  <>
+                    <TextField select label="Position" value={positionKey} onChange={(e) => setEdits({ ...edits, positionKey: e.target.value })} fullWidth>
+                      {positionChoices.map((p) => (
+                        <MenuItem key={p.key} value={p.key}>{p.label}</MenuItem>
+                      ))}
+                    </TextField>
+                    <TextField select label="Function" value={functionKey} onChange={(e) => setEdits({ ...edits, functionKey: e.target.value })} fullWidth>
+                      {functionChoices.map((f) => (
+                        <MenuItem key={f.key} value={f.key}>{f.label}</MenuItem>
+                      ))}
+                    </TextField>
+                    <DatePicker
+                      label="Start date"
+                      format="DD/MM/YYYY"
+                      value={start}
+                      onChange={(value) => setEdits({ ...edits, start: value })}
+                      maxDate={dayjs()}
+                      slotProps={{ textField: { required: true, fullWidth: true } }}
+                    />
+                    <DatePicker
+                      label="End date"
+                      format="DD/MM/YYYY"
+                      value={end}
+                      onChange={(value) => setEdits({ ...edits, end: value })}
+                      minDate={dayjs()}
+                      slotProps={{ textField: { required: true, fullWidth: true, error: submitted && !!detailsError, helperText: submitted ? detailsError : undefined } }}
+                    />
+                  </>
+                )}
+              </>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -158,18 +240,32 @@ export function ManageMembershipDialog({ kind, row, eligibleRoleIds, onClose, on
       <ConfirmDialog
         open={confirming}
         title={`${TEXT[kind].title}?`}
-        confirmLabel={TEXT[kind].title}
+        confirmLabel={TEXT[kind].confirm}
         busy={busy}
         error={serverError}
         onConfirm={() => void apply()}
         onCancel={() => { setConfirming(false); setServerError(null) }}
       >
-        <Typography>
-          {kind === 'extend' && detail && newEnd
-            ? `${personName}'s ${roleText} term will now end on ${formatDate(newEnd.format('YYYY-MM-DD'))} instead of ${formatDate(detail.endDate)}.`
-            : `${personName} will move from ${detail?.currentTeam?.name ?? 'no team'} to ${chosenTeam?.name ?? ''}.`}
-        </Typography>
+        {kind === 'details' ? (
+          <Typography>
+            {Object.keys(detailsChanges).length === 0
+              ? `Nothing has changed for ${personName}'s ${roleText}.`
+              : `${personName} will be ${positionLabel ?? ''}${functionLabel ? ` (${functionLabel})` : ''} from ${formatDate(iso(start))} to ${formatDate(iso(end))}.`}
+          </Typography>
+        ) : (
+          <Typography>
+            {kind === 'extend' && detail && newEnd
+              ? `${personName}'s ${roleText} term will now end on ${formatDate(newEnd.format('YYYY-MM-DD'))} instead of ${formatDate(detail.endDate)}.`
+              : `${personName} will move from ${detail?.currentTeam?.name ?? 'no team'} to ${chosenTeam?.name ?? ''}.`}
+          </Typography>
+        )}
       </ConfirmDialog>
     </>
   )
+}
+
+/** `options`, plus `current` at the front if it isn't one of them. */
+function withCurrent(options: KeyLabel[], current: KeyLabel | null): KeyLabel[] {
+  if (!current || options.some((o) => o.key === current.key)) return options
+  return [current, ...options]
 }

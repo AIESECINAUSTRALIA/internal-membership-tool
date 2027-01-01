@@ -277,12 +277,16 @@ permissions. A president can add another holder of the same position (an LCP wit
 their own LC, an MCP in the MC), so an outgoing president can give the role to their
 successor directly (§3.4).
 
-**Functions.**
+**Functions.** Decided by the Tech Lead on 2026-12-09 (seeded by migration `0001_initial_schema`):
+**MX (Membership Experience) replaces TM**, and **MKT and EwA are added**. Some LCs
+name the same work differently: one Brand and Marketing (BnM) function, or a split
+into Events / PM and MaC / DM / MKT. Each name is its own function; a metric is
+linked to every function that uses it (`function_metric`).
 
-| Key (proposed) | Function |
+| Key | Function |
 |---|---|
 | `president` | President (for LCP and MCP) |
-| `tm` | Talent Management (TM) |
+| `mx` | Membership Experience (MX) |
 | `fng` | Finance and Governance (FnG) |
 | `od` | Organisational Development (OD) |
 | `ogx` | Outgoing Exchange (oGX) |
@@ -291,11 +295,13 @@ successor directly (§3.4).
 | `ogte` | Outgoing Global Teacher (oGTe) |
 | `bnm` | Brand and Marketing (BnM) |
 | `mac` | Marketing and Communications (MaC) |
+| `mkt` | Marketing (MKT) |
 | `events` | Events |
 | `pm` | Physical Marketing (PM) |
 | `dm` | Digital Marketing (DM) |
 | `bd` | Business Development (BD) |
 | `er` | External Relations (ER) |
+| `ewa` | Engage with AIESEC (EwA) |
 
 **Functions are a flat list.** There is no ranking between functions. Only position
 rank decides who may act on whom (§3.4), so an LCVP in oGV is no higher than an LCVP in
@@ -308,7 +314,7 @@ membership, and the position can differ per function (§5.1).
 | Persona | Position | Typically needs to |
 |---|---|---|
 | LC President | LCP | See everything for their LC; manage members, positions, teams; read all reports for their LC. |
-| LC Vice President | LCVP (per function) | Full read/write on their **own function's** members, teams, and KPI data for their LC; read-only on other functions, except that they can add people to **any function** in their LC (§3.4). |
+| LC Vice President | LCVP (per function) | Read the whole LC. Add, extend, move, correct and track members and TLs in **any function** of their LC (§3.4; Tech Lead, 2026-12-22). Dashboards stay at their own function (§6). |
 | Team Leader | Team Leader | Read/write KPI and activity data for **their team's** members; add people to **their own team** (§3.4); read their function's dashboards. |
 | Member | Member | See and update their own record; enter their own activity/KPI contributions where the function allows self-reporting; read dashboards they're granted. |
 | MC / National | MC positions | See all LCs (members, Australia-wide summaries, analytics) and **write to any LC** as the permission matrix grants, e.g. add people to any LC by selecting it (§3.4). |
@@ -461,6 +467,16 @@ A deliberately simple view of who is in the LC and what they do.
     manage (§3.4). **Move to team is for LCVP and above only: Team Leaders cannot move
     people between teams.** Both actions ask for confirmation. Moving shows the
     person's current team and the teams they can be moved to.
+  - **Edit details (LCVP and above)** fixes a mistake in a member's or TL's position,
+    function or dates, with the same rules as the Admin console's Correct (§2A.2):
+    never to a position at or above your own, and no function change once the
+    membership has been in a team, so team history stays right (§5.1). It can't end
+    a membership early or move its start into the future (that would hide a current
+    member from this page; an admin can), and it can't change the position or function
+    of someone who leads a team. A person who
+    works in two functions at once holds a second membership, added with Add member;
+    a real change of role ends the membership and adds a new one (Tech Lead,
+    2026-12-22).
   - A separate, read-only **permissions table** on this tab, showing the permissions
     (resource, action, scope) granted to **MC and admin positions**. Who may view it:
     §12 #19.
@@ -693,8 +709,10 @@ it may be aimed at:
   president exception below. Otherwise: denied.
 - **Rank** comes from `position.rank` (§4.1). A higher number is a higher position. The
   seeded ranks are in §2. Functions have no rank. Only the position counts.
-- **Scope for assigning memberships:** LCPs and LCVPs get `lc` scope: they can add
-  people to **any function in their own LC**. Team Leaders get `team` scope: they can
+- **Scope for assigning memberships:** LCPs and LCVPs get `lc` scope for adding **and
+  changing** memberships (extend, move, correct, track): they can act on people in
+  **any function in their own LC**. The rank rule below still keeps an LCVP off other
+  LCVPs and the LCP. Team Leaders get `team` scope: they can
   add people only to **their own team**, and so only in that team's function. MC
   positions get `all` scope and can add to **any LC**, chosen by selection (§2A.5). MC
   therefore has write access to LCs, granted by the matrix like any other permission.
@@ -1143,8 +1161,8 @@ mean, and the deletion-request SLA — before launch.
 
 - **OAuth only**, via **EXPA** (AIESEC's own OAuth provider, `auth.aiesec.org`;
   decided 2026-11-09). People sign in with their EXPA account. No password auth, no
-  self-service signup, no identity system of our own. The dev environment uses EXPA's
-  staging copy (`auth-staging.aiesec.org`) with test data only.
+  self-service signup, no identity system of our own. The dev environment also signs
+  in through EXPA production (Tech Lead, 2026-12-31; limits in `docs/auth.md`).
 - The **backend** runs the OAuth exchange: it swaps EXPA's code for a token using the
   client secret, reads `currentPerson { id aiesec_email }` from the GIS GraphQL API, then
   **discards EXPA's tokens**. We don't store them.
@@ -1179,8 +1197,8 @@ mean, and the deletion-request SLA — before launch.
   (DEV-83), replacing the interim Google sign-in via Supabase Auth (DEV-36).
   The backend runs the OAuth exchange and issues its own server-side session;
   the frontend uses the session cookie with same-origin API requests. Manual
-  sign-in on the dev environment against EXPA staging is still to be verified.
-  Design: §5.4 of `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+  sign-in on the dev environment is still to be verified.
+  Design: §5.4 of `docs/design/gcp-deployment.md`.
 
 `TODO:` Confirm the exact set of official email domains, and whether any legitimate
 users (e.g. new members mid-onboarding) won't yet have an `@aiesec.net` address, or
@@ -1207,7 +1225,7 @@ this product:
 - **Hosting**: **Google Cloud** for all deployment and hosting (decided 2026-11-09):
   Cloud Run for the API and Firebase Hosting for the frontend, in Sydney. Two
   environments, dev and prod. No self-hosted servers. Design:
-  `docs/superpowers/specs/2026-11-09-gcp-deployment-design.md`.
+  `docs/design/gcp-deployment.md`.
 - **File/image storage**: object storage, never bytes in DB rows. (Applies if member
   photos / document uploads are added.)
 - **Access to infra**: ≥2 GitHub org owners, ≥2 people with each critical account;

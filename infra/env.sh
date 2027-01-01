@@ -57,3 +57,42 @@ export DEVELOPERS_GROUP="membership-tool-developers@${ORG_DOMAIN}"
 # Where alerts are sent. Today this is the admins group. It's a separate name so a future
 # team can send alerts to their own group by changing this one line.
 export ALERTS_GROUP="${ADMINS_GROUP}"
+
+# --- Project numbers -----------------------------------------------------------------------
+# Google also gives every project a number, and some account names are built from it. Fixed
+# for the life of the project. Find it with: gcloud projects describe <project id>
+export PROD_PROJECT_NUMBER="825729208626"
+export DEV_PROJECT_NUMBER="616641897532"
+
+# --- What runs the app ---------------------------------------------------------------------
+# Spelled out so someone new can tell what each thing is (Tech Lead, 2026-12-31). Service
+# account names can't be longer than 30 characters, nor can Firebase site names.
+
+# The database server (Cloud SQL). One for both environments, in the prod project. The
+# databases on it are membership_dev and membership_prod; its users are in sql/roles.sql.
+export SQL_INSTANCE="membership-tool-db"
+export SQL_CONNECTION="${PROD_PROJECT}:${REGION}:${SQL_INSTANCE}"
+
+# Where the backend's Docker images are kept, in the prod project (Artifact Registry).
+export IMAGE_REPO="membership-tool"
+export API_IMAGE="${REGION}-docker.pkg.dev/${PROD_PROJECT}/${IMAGE_REPO}/api"
+
+# The backend (Cloud Run service). The same name in both projects, because
+# frontend/firebase.json forwards /api to it by name.
+export API_SERVICE="membership-tool-api"
+
+# dev: jobs that run once and stop (Cloud Run jobs), and the web address.
+export DEV_MIGRATE_JOB="membership-tool-migrate-dev"
+export DEV_SEED_JOB="membership-tool-seed-dev"
+export DEV_URL="https://members-dev.aiesecaustralia.org"
+
+# dev: the accounts the running parts use (service accounts, not people).
+export DEV_API_ACCOUNT="membership-tool-api-dev@${DEV_PROJECT}.iam.gserviceaccount.com"
+export DEV_MIGRATE_ACCOUNT="membership-tool-migrate-dev@${DEV_PROJECT}.iam.gserviceaccount.com"
+export DEV_DEPLOY_ACCOUNT="github-deploy-dev@${DEV_PROJECT}.iam.gserviceaccount.com"
+
+# --- GitHub --------------------------------------------------------------------------------
+# The only repository allowed to deploy. Capital letters matter here.
+export GITHUB_REPO="AIESECINAUSTRALIA/internal-membership-tool"
+export WIF_POOL="github"
+export WIF_PROVIDER="github-actions"

@@ -1,7 +1,8 @@
 """Reference data for the membership pages (DEV-0043).
 
-`GET /api/v1/reference/membership-options`: the real LCs, terms and teams that
-Add member and the Membership page's LC filter offer, with real database ids.
+`GET /api/v1/reference/membership-options`: the real LCs, terms, teams, positions
+and functions that Add member and the Membership page offer, with real database
+ids (step 2.1: the page no longer reads any of these from the browser-side mock).
 
 Who may call it: a signed-in caller who matches a `person` here (`CurrentActor`).
 Anyone with an aiesec.net account worldwide can sign in, so an account that isn't

@@ -31,7 +31,7 @@ Every account is owned by AIESEC Australia as an organisation, never by a person
 | **Google Cloud organization** (`954556687489`) | hosting for the membership tool (and future dev team projects) | Tech Lead, through `hello@` | `hello@` is in `gcp-org-admins@` (§2) | — |
 | **Billing account** `AIESECAustralia` (`015407-260BFC-0EBF39`, AUD) | pays for all dev teams' Google Cloud projects | Tech Lead through `hello@` (Billing Account Administrator); card held by MC VP Finance | `gcp-org-admins@`, at org level | the card: MC VP Finance |
 | **GitHub organisation** | code, CI, deploys | org owners: one MC member (MCP or an MCVP), the Tech Lead, and the pro bono software engineer | GitHub Teams `tech-leads` (admin), `developers` (write) | members' own GitHub accounts |
-| **EXPA developer account** | the OAuth apps for "Sign in with EXPA" (staging + production) | MC (shared account, never a personal one) | shared login | Bitwarden |
+| **EXPA developer account** | the OAuth app for "Sign in with EXPA" (one production app, for dev and prod) | MC (shared account, never a personal one) | shared login | Bitwarden |
 | **Cloudflare** | DNS for `aiesecaustralia.org` (owned by the national team). This tool only adds records for `members.aiesecaustralia.org` and `members-dev.aiesecaustralia.org` | members with DNS edit: one MC member, the Tech Lead, and the pro bono software engineer | Cloudflare account members | members' own accounts |
 | **Squarespace Domains** | registration of `aiesecaustralia.org` | **MCVP Finance** (also the card holder) | the Squarespace account's email is `hello@`, so its sign-in and password-reset emails arrive there | the login: `hello@`'s mailbox, read as in §3 |
 | **Bitwarden** | shared passwords (EXPA developer account...) and the Tech Lead's `hello@` item | MC + Tech Lead | collections by role | members' own Bitwarden accounts |
@@ -57,7 +57,8 @@ other than the Tech Lead.
 
 Set up in DEV-78 on 2026-12-01. The scripts in `infra/` are the record of this setup:
 `infra/env.sh` holds the names, `infra/00-org-and-projects.sh` creates the folder and
-projects and grants the roles, and `infra/70-budget.sh` sets the budgets.
+projects and grants the roles, and `infra/70-budget.sh` sets the budgets. The scripts
+numbered 10 to 50 create what the app runs on (`docs/deployment.md`, "Setting up dev").
 
 ```
 Organization: aiesecaustralia.org            954556687489

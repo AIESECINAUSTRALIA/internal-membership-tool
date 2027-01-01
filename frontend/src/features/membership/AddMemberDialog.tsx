@@ -15,7 +15,7 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 
 import { useApi } from '../../api/ApiContext'
-import type { Permission, ReferenceData } from '../../api/types'
+import type { IsoDate, Permission, Position, ReferenceData } from '../../api/types'
 import {
   actingMembershipCandidates,
   addableFunctions,
@@ -28,6 +28,7 @@ import {
 } from '../../auth/permissions'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { membershipLabel, teamOptionLabel } from '../../lib/labels'
+import { defaultFullYear, fullYearTerms, servesFullYear } from '../../lib/terms'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ISO = 'YYYY-MM-DD'
@@ -39,18 +40,30 @@ interface Props {
   permissions: Permission[]
   onClose: () => void
   onAdded: () => void
+  /** Today's date, for the full year to preselect. Defaults to the real date; tests pass one. */
+  today?: IsoDate
 }
 
 /**
  * Add member (spec §2A.5). The AIESEC email identifies the person. Choices are limited
  * by the hierarchy rule (§3.4) and the LC's level (§3.6): the form only OFFERS what the
- * server would accept. Steps the server can ask for after submit:
- *   1. "needs_name": nobody has this email yet, so ask for first and last name.
+ * server would accept.
+ *
+ * First and last name are asked up front (Tech Lead, 2026-12-24). The form can't know
+ * whether an email is new without asking the server, and a live lookup would let anyone
+ * who can add members probe which emails exist. So the names are always required, and for
+ * someone who already has an account the backend keeps their saved name.
+ *
+ * An LCVP or LCP serves a whole LC year, so for those positions the Term list
+ * preselects "YY (full year)" (`lib/terms.ts`). Members and TLs keep half-year terms.
+ *
+ * Steps the server can ask for after submit:
+ *   1. "needs_name": nobody has this email and no name was sent (only an older form).
  *   2. "confirm_existing": the email exists, so confirm before attaching the membership.
  *      Any current membership in another LC then ends automatically (§5.1). The message
  *      deliberately does not name that LC.
  */
-export function AddMemberDialog({ open, reference, actor, permissions, onClose, onAdded }: Props) {
+export function AddMemberDialog({ open, reference, actor, permissions, onClose, onAdded, today = dayjs().format(ISO) }: Props) {
   const api = useApi()
   const [email, setEmail] = useState('')
   const [firstName, setFirstName] = useState('')
@@ -60,7 +73,8 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
   const [positionChoice, setPositionChoice] = useState('')
   const [functionChoice, setFunctionChoice] = useState('')
   const [teamChoice, setTeamChoice] = useState('')
-  const [termId, setTermId] = useState('')
+  const [termId, setTermId] = useState('') // a term id, or a full year's id ("year-27")
+  const [termChosenByHand, setTermChosenByHand] = useState(false)
   const [start, setStart] = useState<Dayjs | null>(null)
   const [end, setEnd] = useState<Dayjs | null>(null)
   const [needsName, setNeedsName] = useState(false)
@@ -87,6 +101,8 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
   const fn =
     functionOptions.find((f) => f.key === functionChoice) ??
     (functionOptions.length === 1 ? functionOptions[0] : undefined)
+  // Presidents have no function, so there is no Function field to fill in for them.
+  const needsFunction = position?.presidential !== true
   const team = fixedTeam(effectiveActor, permissions)
   // A Team-Leader-scope adder is already fixed to their own team (above); anyone
   // broader gets a genuine choice, once a team-holding position and function are set.
@@ -101,9 +117,11 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
     : start?.isValid() && end.isBefore(start, 'day')
       ? 'The end date must be on or after the start date.'
       : ''
-  const nameError = needsName && (!firstName.trim() || !lastName.trim()) ? 'Enter their first and last name.' : ''
+  const nameError = !firstName.trim() || !lastName.trim() ? 'Enter their first and last name.' : ''
+  const fullYears = fullYearTerms(reference.terms)
+  const fullYear = fullYears.find((y) => y.id === termId)
   const valid =
-    !emailError && !startError && !endError && !nameError && lc && position && fn && (!showTeamPicker || teamChosen)
+    !emailError && !startError && !endError && !nameError && lc && position && (fn || !needsFunction) && (!showTeamPicker || teamChosen)
 
   const submit = async (confirmed: boolean) => {
     setSubmitted(true)
@@ -113,16 +131,17 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
     try {
       const result = await api.addMember({
         email: email.trim(),
-        firstName: needsName ? firstName.trim() : undefined,
-        lastName: needsName ? lastName.trim() : undefined,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
         membershipId: chosenMembership?.id,
         lcId: lc.id,
         positionKey: position.key,
-        functionKey: fn.key,
+        functionKey: fn?.key ?? null,
         teamId: team?.team.id ?? teamChosen?.id,
         startDate: start!.format(ISO),
         endDate: end!.format(ISO),
-        termId: termId || undefined,
+        // A full year is filed under its first half-term; its dates run to the second's end.
+        termId: fullYear?.firstTermId ?? (termId || undefined),
         confirmedExisting: confirmed,
       })
       setConfirmExisting(false)
@@ -135,14 +154,28 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
     }
   }
 
-  const handleTerm = (id: string) => {
+  /** Choosing a term (or a full year) fills in the dates (§2A.5). They stay editable. */
+  const applyTerm = (id: string) => {
     setTermId(id)
-    const term = reference.terms.find((t) => t.id === id)
-    if (term) {
-      // Choosing a term pre-fills the dates (§2A.5). They stay editable.
-      setStart(dayjs(term.startDate))
-      setEnd(dayjs(term.endDate))
-    }
+    const term = fullYears.find((y) => y.id === id) ?? reference.terms.find((t) => t.id === id)
+    setStart(term ? dayjs(term.startDate) : null)
+    setEnd(term ? dayjs(term.endDate) : null)
+  }
+
+  const handleTerm = (id: string) => {
+    setTermChosenByHand(true)
+    applyTerm(id)
+  }
+
+  /** Picking an LCVP or LCP preselects the LC year, unless a term was already chosen by
+   * hand. Switching back to a half-year position clears that preselection again. */
+  const handlePosition = (key: string) => {
+    setPositionChoice(key)
+    setFunctionChoice('')
+    setTeamChoice('')
+    if (termChosenByHand) return
+    const picked: Position | undefined = positionOptions.find((p) => p.key === key)
+    applyTerm(servesFullYear(picked) ? (defaultFullYear(fullYears, today)?.id ?? '') : '')
   }
 
   return (
@@ -162,15 +195,11 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
               helperText={submitted && emailError ? emailError : 'Their AIESEC email identifies them. It is not shown on the Membership page.'}
               fullWidth
             />
-            {needsName && (
-              <>
-                <Alert severity="info">No one has this email yet. Enter their name to add them.</Alert>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField label="First name" required value={firstName} onChange={(e) => setFirstName(e.target.value)} error={submitted && !firstName.trim()} fullWidth />
-                  <TextField label="Last name" required value={lastName} onChange={(e) => setLastName(e.target.value)} error={submitted && !lastName.trim()} fullWidth />
-                </Stack>
-              </>
-            )}
+            {needsName && <Alert severity="info">No one has this email yet. Enter their name to add them.</Alert>}
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField label="First name" required value={firstName} onChange={(e) => setFirstName(e.target.value)} error={submitted && !firstName.trim()} fullWidth />
+              <TextField label="Last name" required value={lastName} onChange={(e) => setLastName(e.target.value)} error={submitted && !lastName.trim()} fullWidth />
+            </Stack>
             {candidates.length > 1 && (
               <TextField
                 select
@@ -192,7 +221,7 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
               </TextField>
             )}
             {lcFixed ? (
-              <TextField label="LC" value={lc?.name ?? ''} slotProps={{ input: { readOnly: true } }} helperText="Fixed to your LC." fullWidth />
+              <TextField label="LC" value={lc?.name ?? ''} slotProps={{ input: { readOnly: true } }} fullWidth />
             ) : (
               <TextField select label="LC" required value={lc?.id ?? ''} onChange={(e) => { setLcChoice(e.target.value); setPositionChoice(''); setFunctionChoice(''); setTeamChoice('') }} error={submitted && !lc} helperText={submitted && !lc ? 'Choose an LC.' : ' '} fullWidth>
                 {lcOptions.map((l) => (
@@ -202,16 +231,18 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
             )}
             {team && <TextField label="Team" value={team.team.name} slotProps={{ input: { readOnly: true } }} helperText="Fixed to your team." fullWidth />}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select label="Position" required value={position?.key ?? ''} onChange={(e) => { setPositionChoice(e.target.value); setFunctionChoice(''); setTeamChoice('') }} error={submitted && !position} helperText={submitted && !position ? 'Choose a position.' : ' '} disabled={!lc} fullWidth>
+              <TextField select label="Position" required value={position?.key ?? ''} onChange={(e) => handlePosition(e.target.value)} error={submitted && !position} helperText={submitted && !position ? 'Choose a position.' : ' '} disabled={!lc} fullWidth>
                 {positionOptions.map((p) => (
                   <MenuItem key={p.key} value={p.key}>{p.label}</MenuItem>
                 ))}
               </TextField>
-              <TextField select label="Function" required value={fn?.key ?? ''} onChange={(e) => { setFunctionChoice(e.target.value); setTeamChoice('') }} error={submitted && !fn} helperText={submitted && !fn ? 'Choose a function.' : ' '} disabled={!position} fullWidth>
-                {functionOptions.map((f) => (
-                  <MenuItem key={f.key} value={f.key}>{f.label}</MenuItem>
-                ))}
-              </TextField>
+              {needsFunction && (
+                <TextField select label="Function" required value={fn?.key ?? ''} onChange={(e) => { setFunctionChoice(e.target.value); setTeamChoice('') }} error={submitted && !fn} helperText={submitted && !fn ? 'Choose a function.' : ' '} disabled={!position} fullWidth>
+                  {functionOptions.map((f) => (
+                    <MenuItem key={f.key} value={f.key}>{f.label}</MenuItem>
+                  ))}
+                </TextField>
+              )}
             </Stack>
             {showTeamPicker && (
               <TextField
@@ -231,6 +262,9 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
             )}
             <TextField select label="Term (fills in the dates)" value={termId} onChange={(e) => handleTerm(e.target.value)} fullWidth>
               <MenuItem value="">No term, enter dates</MenuItem>
+              {fullYears.map((y) => (
+                <MenuItem key={y.id} value={y.id}>{y.name}</MenuItem>
+              ))}
               {reference.terms.map((t) => (
                 <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
               ))}
@@ -240,7 +274,7 @@ export function AddMemberDialog({ open, reference, actor, permissions, onClose, 
               <DatePicker label="End date" format="DD/MM/YYYY" value={end} onChange={setEnd} slotProps={{ textField: { required: true, fullWidth: true, error: submitted && !!endError, helperText: submitted ? endError : undefined } }} />
             </Stack>
             {serverError && <Alert severity="error">{serverError}</Alert>}
-            {needsName && submitted && nameError && <Typography color="text.primary" sx={{ fontWeight: 700 }}>{nameError}</Typography>}
+            {submitted && nameError && <Typography color="text.primary" sx={{ fontWeight: 700 }}>{nameError}</Typography>}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

@@ -40,7 +40,7 @@ see [KPIs](#kpis).
 | Word | What it means |
 |---|---|
 | **Position** | A person's role, like Member, Team Leader, LCVP or LCP. |
-| **Function** | The area someone works in, like oGV, Finance or Talent Management. |
+| **Function** | The area someone works in, like oGV, Finance or Membership Experience. |
 | **Level** | Whether the position belongs to an **LC** or to the **MC**. An LC position can only be given in an LC, and an MC position only in the MC. |
 | **Rank** | How senior the position is. **A higher number is more senior**: Member is 1, Team Leader 2, LCVP 3, LCP 4, MCD 5, MCVP 6, MCP 7. People can only add or manage people in positions ranked below their own. |
 | **Can add same rank** | The president rule: an LCP can add another LCP (for example, a co-president), even though they have the same rank. Only presidents have this. |
@@ -131,6 +131,13 @@ needs to be retired, ask the tech team.
 **Check it worked:** the new function appears in the list as **Active**, and is offered
 when adding a person.
 
+**Charts:** on Home and the Data page, people can put several numbers on one chart (the
+**Metrics** field). A new function's numbers can only be compared with each other, until
+the tech team puts the function into a group: **Exchange**, **Partnerships** or
+**Marketing**. You can't change that in the Admin console yet. Ask the tech team: it
+takes them a database migration plus a matching change in two places in the code, listed
+in `docs/data-model.md` under `chart_group`.
+
 ## Rename a function
 
 1. In the function's row, click **⋮**, then **Rename**.
@@ -150,8 +157,14 @@ What doesn't change: everyone who already has it keeps it, and so do teams and K
 
 ## KPIs
 
-Not written yet. KPIs are managed on the **Metrics & custom fields** screen; this part of
-the guide will cover adding and retiring them.
+Not fully written yet. KPIs are managed on the **Metrics & custom fields** screen; this part
+of the guide will cover adding and retiring them.
+
+The starting list of KPIs comes with the app, so a new database already has them. Some
+KPIs show as **inactive** on purpose: they're filled in automatically (EXPA numbers, whose
+keys start with `expa_`) or come from the monthly SONA (revenue, contracts, NPS, HR size).
+**Don't reactivate those**, or people will start typing in numbers that should come from
+somewhere else.
 
 ## If something goes wrong
 

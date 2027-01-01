@@ -214,11 +214,27 @@ export function targetRoleOf(row: MemberSummaryRow, role: MemberSummaryRow['role
   }
 }
 
+/**
+ * "Edit details" (§2A.5; Tech Lead, 2026-12-22): fix a position, function or dates.
+ * Needs `membership.edit` at `function` scope or wider, so LCVP and above; Team
+ * Leaders (team scope) don't get it, the same way they don't get Move to team. Then
+ * the usual rule for one target: in reach, ranked below, not themselves.
+ */
+export function canEditDetails(
+  actor: Actor,
+  permissions: readonly Permission[],
+  target: TargetRole,
+): boolean {
+  return hasMinScope(permissions, 'membership', 'edit', 'function') && canActOnTarget(actor, permissions, 'membership', target)
+}
+
 export interface RowActions {
   /** Memberships of this person the actor may extend. */
   extendRoleIds: string[]
   /** Memberships of this person the actor may move between teams. */
   moveRoleIds: string[]
+  /** Memberships of this person the actor may correct with "Edit details". */
+  editRoleIds: string[]
 }
 
 /**
@@ -246,12 +262,14 @@ export function rowActions(
 ): RowActions {
   const extendRoleIds: string[] = []
   const moveRoleIds: string[] = []
+  const editRoleIds: string[] = []
   for (const role of row.roles) {
     const target = targetRoleOf(row, role)
     if (canExtendTerm(actor, permissions, target)) extendRoleIds.push(role.membershipId)
     if (canMoveToTeam(actor, permissions, target)) moveRoleIds.push(role.membershipId)
+    if (canEditDetails(actor, permissions, target)) editRoleIds.push(role.membershipId)
   }
-  return { extendRoleIds, moveRoleIds }
+  return { extendRoleIds, moveRoleIds, editRoleIds }
 }
 
 // ---------------------------------------------------------------------------
@@ -283,12 +301,18 @@ export function canTrackOthers(permissions: readonly Permission[]): boolean {
 }
 
 /** The two-check rule (§3.4) applied to tracking one specific person's numbers. */
-function canTrackPerson(
+export function canTrackTarget(
   actor: Actor,
   permissions: readonly Permission[],
   target: TargetRole,
 ): boolean {
-  return canActOnTarget(actor, permissions, 'kpi_record', target)
+  // Only memberships ranked above the target may lend their reach. A TL of oGV team A
+  // who is a plain Member of BnM team A must not reach fellow BnM Members through the
+  // TL's `team` scope. `permissions` are merged across memberships, so this is the
+  // closest the frontend can get; the server checks each grant against the membership
+  // holding it (`grant_holders` in backend/app/core/permissions.py).
+  const above = { ...actor, memberships: actor.memberships.filter((m) => target.position.rank < m.position.rank) }
+  return above.memberships.length > 0 && canActOnTarget(above, permissions, 'kpi_record', target)
 }
 
 /** Which of a member-row's position/function pairs the actor may track (§2A.6, §3.4). */
@@ -298,7 +322,7 @@ export function trackableRoleIds(
   row: MemberSummaryRow,
 ): string[] {
   return row.roles
-    .filter((role) => canTrackPerson(actor, permissions, targetRoleOf(row, role)))
+    .filter((role) => canTrackTarget(actor, permissions, targetRoleOf(row, role)))
     .map((role) => role.membershipId)
 }
 
@@ -395,9 +419,18 @@ export function fixedTeam(
 }
 
 /**
- * Functions offered for a position. Presidential positions use the President function
- * and nobody else does (see `Position.presidential`). A team-scope adder is fixed to
- * their team's function.
+ * Functions a membership in this position can have. Presidents (LCP, MCP) have none,
+ * so the forms show no Function field for them, and nobody else gets the President
+ * function (Tech Lead, 2026-12-24; the backend's `function_for_position`).
+ */
+export function functionsForPosition(functions: readonly FunctionDef[], position: Position | undefined): FunctionDef[] {
+  if (position?.presidential) return []
+  return functions.filter((f) => f.active && !f.presidentOnly)
+}
+
+/**
+ * Functions offered for a position in Add member: `functionsForPosition`, and a
+ * team-scope adder is fixed to their team's function.
  */
 export function addableFunctions(
   actor: Actor,
@@ -405,7 +438,7 @@ export function addableFunctions(
   functions: readonly FunctionDef[],
   position: Position,
 ): FunctionDef[] {
-  const fitting = functions.filter((f) => f.active && f.presidentOnly === position.presidential)
+  const fitting = functionsForPosition(functions, position)
   const team = fixedTeam(actor, permissions)
   if (team) return fitting.filter((f) => f.key === team.functionKey)
   return fitting

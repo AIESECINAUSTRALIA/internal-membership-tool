@@ -5,11 +5,8 @@ on:
     paths:
       - "frontend/**"
       - ".github/workflows/frontend.yml"
-  push:
-    branches: [main]
-    paths:
-      - "frontend/**"
-      - ".github/workflows/frontend.yml"
+  # deploy-dev.yml runs these same checks on every merge to main, before it deploys.
+  workflow_call:
 
 jobs:
   check:

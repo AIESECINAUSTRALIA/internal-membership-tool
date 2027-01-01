@@ -184,10 +184,11 @@ describe('admin console screens', () => {
 
   it('paginates the People table server-side, 10 at a time by default', async () => {
     await renderApp('mcvp', '/admin/people', true)
-    const table = await screen.findByRole('table', { name: 'People' })
+    // The table shows a loading row first, so wait for the real count before counting rows.
+    expect(await screen.findByText('1–10 of 53')).toBeInTheDocument()
+    const table = screen.getByRole('table', { name: 'People' })
     // The seed has more than 10 people, so only a page's worth of rows renders.
     expect(within(table).getAllByRole('row')).toHaveLength(11) // header + 10 data rows
-    expect(await screen.findByText('1–10 of 53')).toBeInTheDocument()
   })
 
   it('shows the Auditing screen as a "not built yet" placeholder', async () => {

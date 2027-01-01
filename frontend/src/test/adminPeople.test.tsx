@@ -6,7 +6,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import dayjs from 'dayjs'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import App from '../App'
 import { AppProviders } from '../AppProviders'
@@ -148,6 +148,17 @@ describe('EXPA link rules on the server', () => {
 })
 
 describe('membership rules on the server', () => {
+  // A fixed day in the middle of a mock term (Aug–Dec). With the real date, "starts in 5
+  // days" crossed into the next term from 27 Dec (and 27 Jul): Sam's membership had already
+  // ended by then, so there was nothing to transfer from or overlap with.
+  const TODAY = '2026-09-22'
+  const inDays = (n: number) => dayjs(TODAY).add(n, 'day').format('YYYY-MM-DD')
+  const apiAs = async (persona: PersonaKey) => {
+    const api = createMockApi({ persona, latencyMs: 0, today: () => TODAY })
+    await api.signIn()
+    return api
+  }
+
   const assign = (overrides: Record<string, unknown> = {}) => ({
     lcId: 'lc-mu',
     positionKey: 'member',
@@ -170,7 +181,7 @@ describe('membership rules on the server', () => {
   it.each([
     ['an MC position in an LC (§3.6)', assign({ positionKey: 'mcd' }), "can't be used in an LC"],
     ['an LC position in the MC (§3.6)', assign({ lcId: 'lc-mc' }), "can't be used in the MC"],
-    ['a position at or above your own (§3.4)', assign({ lcId: 'lc-mc', positionKey: 'mcvp', functionKey: 'tm' }), 'at or above your own'],
+    ['a position at or above your own (§3.4)', assign({ lcId: 'lc-mc', positionKey: 'mcvp', functionKey: 'mx' }), 'at or above your own'],
     ['an end before the start', assign({ endDate: inDays(1) }), 'end date'],
     ['the same function twice in one LC', assign({ lcId: 'lc-usyd', functionKey: 'ogv' }), 'already holds that function'],
   ])('refuses %s', async (_label, input, message) => {
@@ -210,7 +221,7 @@ describe('membership rules on the server', () => {
 
   it('refuses to assign yourself or a deactivated person', async () => {
     const api = await apiAs('mcvp')
-    expect((await api.assignMembership('p-riley', assign({ lcId: 'lc-mc', positionKey: 'mcd', functionKey: 'tm' }))).status).toBe('rejected')
+    expect((await api.assignMembership('p-riley', assign({ lcId: 'lc-mc', positionKey: 'mcd', functionKey: 'mx' }))).status).toBe('rejected')
     await api.deactivatePerson('p-sam')
     const result = await api.assignMembership('p-sam', assign())
     expect(result.status === 'rejected' && result.message).toContain('Reactivate')
@@ -368,6 +379,13 @@ describe('the People and Memberships screens', () => {
   })
 
   it('opens a person’s memberships from People, and ends one', async () => {
+    // A fixed day in the middle of a term. On the real date this failed on 31 December and
+    // 1 January, when the membership ends or starts today. Only the date is faked, so
+    // waiting for the page still works.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-15T12:00:00') })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     await renderAt('/admin/people')
     await chooseAction(await peopleTable(), SAM, 'Manage memberships')
 
@@ -382,6 +400,28 @@ describe('the People and Memberships screens', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     // Ending today keeps it current until tonight: the end date now shows today.
     expect(await within(table).findByText(dayjs().format('DD/MM/YYYY'))).toBeInTheDocument()
+  })
+
+  it('assigns an LC President with no Function field, sending no function', async () => {
+    const api = await renderAt('/admin/people')
+    const assign = vi.spyOn(api, 'assignMembership')
+    await chooseAction(await peopleTable(), SAM, 'Manage memberships')
+    fireEvent.click(await screen.findByRole('button', { name: 'Assign membership' }))
+
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: /^LC/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'USYD' }))
+    fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: /^Position/ }))
+    fireEvent.click(await screen.findByRole('option', { name: /LC President/ }))
+
+    expect(within(dialog).queryByRole('combobox', { name: /^Function/ })).toBeNull()
+
+    const endInput = within(dialog).getByRole('group', { name: 'End date' }).parentElement!.querySelector('input')!
+    fireEvent.change(endInput, { target: { value: dayjs().add(30, 'day').format('DD/MM/YYYY') } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Assign' }))
+
+    await waitFor(() => expect(assign).toHaveBeenCalled())
+    expect(assign.mock.calls[0][1]).toMatchObject({ positionKey: 'lcp', functionKey: null })
   })
 
   it('asks you to choose a person first', async () => {

@@ -361,4 +361,5 @@ def _membership_out(db: Session, membership: Membership, teams: dict[int, Team])
         team=TeamOut(id=team.id, name=team.name) if team else None,
         start_date=membership.start_date,
         end_date=membership.end_date,
+        is_primary=bool(membership.is_primary),
     )

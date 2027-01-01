@@ -27,11 +27,11 @@ import {
   addablePositions,
   addableTeams,
   can,
+  canEditDetails,
   canExtendTerm,
   canMoveToTeam,
   actingPosition,
   fixedTeam,
-  homeChartScope,
   isActive,
   narrowToMembership,
   scopeCovers,
@@ -51,6 +51,7 @@ import type {
   AdminPositionRow,
   Api,
   AssignMembershipInput,
+  CorrectDetailsInput,
   CorrectMembershipInput,
   CatalogAttribute,
   CreateAttributeInput,
@@ -60,7 +61,6 @@ import type {
   CustomField,
   CustomFieldValue,
   FunctionDef,
-  HomeChart,
   IsoDate,
   Lc,
   MemberQuery,
@@ -80,8 +80,16 @@ import type {
   UpdateLcInput,
   UpdatePositionInput,
 } from '../types'
-import { shortLabel } from '../../lib/labels'
 import { definitionProblem, KEY_PATTERN } from './attributeRules'
+import {
+  mockExchangePeople,
+  mockGvaBreakdown,
+  mockGvaReport,
+  mockGvaSeries,
+  type MockViewer,
+  type MockWorld,
+} from './mockAnalytics'
+import { createMockTracking } from './mockTracking'
 import {
   ATTRIBUTES,
   buildSeed,
@@ -158,6 +166,17 @@ const adminAccessPositionKeys = new Set(
 )
 
 const OUTRANKED_MESSAGE = 'You can only change positions ranked below your own.'
+
+/** "Edit details" refusals, worded as the backend's (`app/core/permissions.py` and
+ * `app/repositories/admin_people.py`). */
+const POSITION_TOO_HIGH = "You can't assign or change a position at or above your own."
+/** Presidents have no function (the backend's `function_for_position`, Tech Lead 2026-12-24). */
+const PRESIDENT_FUNCTION_KEY = 'president'
+const PRESIDENT_HAS_NO_FUNCTION = 'An LCP or MCP has no function. Leave the function empty.'
+const PRESIDENT_FUNCTION_ONLY = 'The President function is only for the LCP and MCP.'
+const MEMBERS_PAGE_TEAM_HISTORY_MESSAGE =
+  "This membership has been in a team of its current function, so its function can't be changed. " +
+  'To have them work in both functions, add them to the other function with Add member.'
 
 /**
  * Position keys the permission rules give meaning to, same as the backend's
@@ -348,6 +367,38 @@ export function createMockApi(options: MockApiOptions = {}): Api {
     return { me, actor: actorFromMe(me, today()) }
   }
 
+  /** The organisation as the Data page mock sees it (memberships active today). */
+  function analyticsWorld(): MockWorld {
+    const names = new Map(db.people.map((p) => [p.id, `${p.firstName} ${p.lastName}`.trim()]))
+    return {
+      lcs,
+      functions: functions.map((f) => ({ key: f.key, label: f.label })),
+      teams: TEAMS,
+      members: db.memberships
+        .filter((m) => isActive(m, today()))
+        .map((m) => ({
+          membershipId: m.id,
+          name: names.get(m.personId) ?? '',
+          lcId: m.lcId,
+          functionKey: m.functionKey,
+          teamId: m.teamId,
+        })),
+    }
+  }
+
+  /** The signed-in person's widest Data page scope and where their acting role sits. */
+  function analyticsViewer(): MockViewer {
+    const { me, actor } = requireActor()
+    const acting = actingMembership(actor)
+    return {
+      scope: widestScope(me.permissions, 'analytics_report', 'view'),
+      membershipIds: actor.memberships.map((m) => m.id),
+      lcId: acting?.lc.id ?? null,
+      functionKey: acting?.function?.key ?? null,
+      teamId: acting?.team?.id ?? null,
+    }
+  }
+
   const targetOf = (m: DbMembership): TargetRole => ({
     personId: m.personId,
     position: position(m.positionKey),
@@ -388,6 +439,25 @@ export function createMockApi(options: MockApiOptions = {}): Api {
     if (pos.rank < acting.position.rank) return null
     if (adding && acting.position.canAddSameRank && pos.key === acting.position.key && lcId === acting.lc.id) return null
     return "You can't assign or change a position at or above your own."
+  }
+
+  /** What "Edit details" may offer (§2A.5), same as the backend's `_edit_options`:
+   * positions in use of the LC's level ranked below the actor, and the functions in use
+   * that the actor's `membership.edit` scope reaches in this LC. */
+  function editOptionsFor(actor: Actor, permissions: readonly Permission[], lc: Lc): MembershipDetail['editOptions'] {
+    const actingRank = actingMembership(actor)?.position.rank ?? 0
+    const scope = widestScope(permissions, 'membership', 'edit')
+    const ownFunctionKeys = actor.memberships.filter((a) => a.lc.id === lc.id).map((a) => a.function?.key)
+    return {
+      positions: positions
+        .filter((p) => p.active && p.level === lc.type && p.rank < actingRank)
+        .sort((a, b) => a.rank - b.rank)
+        .map((p) => ({ key: p.key, label: p.label })),
+      functions: functions
+        .filter((f) => f.active && !f.presidentOnly && (scope !== 'function' || ownFunctionKeys.includes(f.key)))
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((f) => ({ key: f.key, label: f.label })),
+    }
   }
 
   /** Editing or deactivating a person needs the actor to outrank every position they
@@ -437,8 +507,28 @@ export function createMockApi(options: MockApiOptions = {}): Api {
   const levelProblem = (pos: Position, lc: Lc) =>
     pos.level === lc.type ? null : `${pos.label} can't be used in ${lc.type === 'mc' ? 'the MC' : 'an LC'}.`
 
+  // Tracking and goals live in their own module, with their own store.
+  const tracking = createMockTracking({
+    db,
+    attributes: () => attributes,
+    functions: () => functions,
+    lcOf,
+    today,
+    wait,
+    requireActor,
+    targetOf,
+    positionLabel: (key) => position(key).label,
+    personName: (personId) => {
+      const p = personById(personId)
+      return p ? `${p.firstName} ${p.lastName}`.trim() : 'Unknown'
+    },
+    memberPosition: () => position('member'),
+  })
+
   // ---- Api ----------------------------------------------------------------
   return {
+    ...tracking,
+
     async getMe() {
       await wait()
       return sessionPersonId && personById(sessionPersonId) ? buildMe(sessionPersonId) : null
@@ -578,8 +668,16 @@ export function createMockApi(options: MockApiOptions = {}): Api {
       if (!addablePositions(actor, me.permissions, offeredPositions, lc).some((p) => p.key === pos.key)) {
         return reject("You can't add that position.")
       }
-      const fn = addableFunctions(actor, me.permissions, functionDefs(), pos).find((f) => f.key === input.functionKey)
-      if (!fn) return reject("You can't add that function.")
+      // Presidents have no function; nobody else gets "president" (same rule as the backend).
+      let fnKey: string | null = null
+      if (pos.presidential) {
+        if (input.functionKey && input.functionKey !== PRESIDENT_FUNCTION_KEY) return reject(PRESIDENT_HAS_NO_FUNCTION)
+      } else {
+        if (input.functionKey === PRESIDENT_FUNCTION_KEY) return reject(PRESIDENT_FUNCTION_ONLY)
+        const fn = addableFunctions(actor, me.permissions, functionDefs(), pos).find((f) => f.key === input.functionKey)
+        if (!fn) return reject("You can't add that function.")
+        fnKey = fn.key
+      }
 
       // Team pinning (§3.4): a Team-Leader-scope adder is fixed to their own team;
       // anyone broader picks one, re-validated here against the same options they saw.
@@ -588,7 +686,7 @@ export function createMockApi(options: MockApiOptions = {}): Api {
       if (fixed) {
         teamId = fixed.team.id
       } else if (pos.holdsTeam) {
-        const chosenTeam = addableTeams(actor, me.permissions, TEAMS, lc, fn.key).find((t) => t.id === input.teamId)
+        const chosenTeam = addableTeams(actor, me.permissions, TEAMS, lc, fnKey ?? '').find((t) => t.id === input.teamId)
         if (!chosenTeam) return reject('Choose a team.')
         teamId = chosenTeam.id
       }
@@ -613,11 +711,11 @@ export function createMockApi(options: MockApiOptions = {}): Api {
           (m) => lcOf(m.lcId).type === 'mc' && lc.type === 'lc' && m.startDate <= end && m.endDate >= start,
         )
         if (blockedByMc) return reject("This person can't be added. Contact your MC.")
-        const upcomingProblem = membershipConflict(existing.id, lc, fn.key, start, end, undefined, false)
+        const upcomingProblem = membershipConflict(existing.id, lc, fnKey, start, end, undefined, false)
         if (upcomingProblem) return reject(upcomingProblem)
         if (
           theirs.some(
-            (m) => m.lcId === lc.id && m.functionKey === fn.key && m.startDate <= end && m.endDate >= start,
+            (m) => m.lcId === lc.id && m.functionKey === fnKey && m.startDate <= end && m.endDate >= start,
           )
         ) {
           return reject('This person already holds that function in this LC for overlapping dates.')
@@ -644,7 +742,7 @@ export function createMockApi(options: MockApiOptions = {}): Api {
         personId,
         lcId: lc.id,
         positionKey: pos.key,
-        functionKey: fn.key,
+        functionKey: fnKey,
         termId: input.termId ?? '',
         startDate: start,
         endDate: end,
@@ -669,6 +767,7 @@ export function createMockApi(options: MockApiOptions = {}): Api {
           t.id !== m.teamId &&
           scopeCovers(scope, actor, { ...targetOf(m), teamId: t.id }),
       )
+      const canEdit = canEditDetails(actor, me.permissions, targetOf(m))
       return {
         membershipId,
         personName: [person.firstName, person.lastName].filter(Boolean).join(' '),
@@ -679,7 +778,61 @@ export function createMockApi(options: MockApiOptions = {}): Api {
         endDate: m.endDate,
         currentTeam: teamRef(m.teamId),
         teamOptions,
+        canEditDetails: canEdit,
+        editOptions: canEdit ? editOptionsFor(actor, me.permissions, lcOf(m.lcId)) : { positions: [], functions: [] },
       }
+    },
+
+    async correctMemberDetails(membershipId: string, changes: CorrectDetailsInput): Promise<ActionResult> {
+      // The same rules as the backend's `correct_member_details`: the Admin console's
+      // Correct, with the Members page's permission check (LCVP and above).
+      await wait()
+      const { me, actor } = requireActor()
+      const m = db.memberships.find((x) => x.id === membershipId)
+      if (!m) return reject('Membership not found.')
+      if (!canEditDetails(actor, me.permissions, targetOf(m))) return reject("You can't change this membership.")
+      // The Members page lists current members only: a past end or a future start
+      // would hide them where the LCVP can't find them again.
+      if (changes.endDate !== undefined && changes.endDate < today()) {
+        return reject("The end date can't be before today here. To end a membership early, ask an admin.")
+      }
+      if (changes.startDate !== undefined && changes.startDate > today()) {
+        return reject("The start date can't be in the future here: this page lists current members.")
+      }
+      const lc = lcOf(m.lcId)
+
+      const newPos =
+        changes.positionKey === undefined ? position(m.positionKey) : positions.find((p) => p.key === changes.positionKey && p.active)
+      if (!newPos) return reject('Choose a position that is in use.')
+      const functionKey = changes.functionKey ?? m.functionKey
+      if (functionKey !== m.functionKey && !functions.some((f) => f.key === functionKey && f.active)) {
+        return reject('Choose a function that is in use.')
+      }
+      if (!canEditDetails(actor, me.permissions, { ...targetOf(m), functionKey })) {
+        return reject("You can't change this membership.")
+      }
+      const rankProblem = newPos.rank < (actingMembership(actor)?.position.rank ?? 0) ? null : POSITION_TOO_HIGH
+      const problem = rankProblem ?? (newPos.key !== m.positionKey ? levelProblem(newPos, lc) : null)
+      if (problem) return reject(problem)
+      // The mock keeps no team history, so "has been in a team" is "is in a team".
+      if (functionKey !== m.functionKey && m.teamId !== null) return reject(MEMBERS_PAGE_TEAM_HISTORY_MESSAGE)
+
+      const start = changes.startDate ?? m.startDate
+      const end = changes.endDate ?? m.endDate
+      if (!isIsoDate(start) || !isIsoDate(end)) return reject('Enter a start date and an end date.')
+      if (end < start) return reject('The end date must be on or after the start date.')
+      const datesChanged = start !== m.startDate || end !== m.endDate
+      if (
+        datesChanged &&
+        db.memberships.some((x) => x.personId === m.personId && x.id !== m.id && x.lcId !== m.lcId && overlaps(x, start, end))
+      ) {
+        return reject("These dates overlap this person's membership in another LC. Correct or end that one first.")
+      }
+      const conflict = membershipConflict(m.personId, lc, functionKey, start, end, m.id)
+      if (conflict) return reject(conflict)
+
+      Object.assign(m, { positionKey: newPos.key, functionKey, startDate: start, endDate: end })
+      return { status: 'ok' }
     },
 
     async extendTerm(membershipId: string, newEndDate: IsoDate): Promise<ActionResult> {
@@ -711,24 +864,27 @@ export function createMockApi(options: MockApiOptions = {}): Api {
       return { status: 'ok' }
     },
 
-    async getHomeChart(): Promise<HomeChart> {
+    // ---- Data page (MVP step 5): made-up numbers, see mockAnalytics.ts --------------
+
+    async getGva(view, start, end) {
       await wait()
-      const { actor } = requireActor()
-      const acting = actingMembership(actor)
-      const scope = homeChartScope(acting)
-      const where =
-        scope === 'team' ? (acting?.team?.name ?? 'your team')
-        : scope === 'function' ? (acting?.function ? shortLabel(acting.function.label) : 'your function')
-        : 'All LCs'
-      // No KPI catalog yet (spec §4.3 TODO), so there is nothing to plot: "No data exists".
-      return {
-        scope,
-        kpi: null,
-        availableKpis: [],
-        title: `Monthly activity, ${where}`,
-        period: 'monthly',
-        points: [],
-      }
+      return mockGvaReport(analyticsWorld(), analyticsViewer(), view, start, end)
+    },
+
+    async getGvaBreakdown(view, metricKey, start, end) {
+      await wait()
+      return mockGvaBreakdown(analyticsWorld(), analyticsViewer(), view, metricKey, start, end)
+    },
+
+    async getGvaSeries(view, metricKey, start, end, grain) {
+      await wait()
+      return mockGvaSeries(analyticsWorld(), analyticsViewer(), view, metricKey, start, end, grain)
+    },
+
+    async getExchangePeople(start, end) {
+      await wait()
+      requireActor()
+      return mockExchangePeople(analyticsWorld(), start, end)
     },
 
     // ---- Admin console: LCs (§1.5, §2A.2) -----------------------------------

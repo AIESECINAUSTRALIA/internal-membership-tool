@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 
 import { useApi } from '../api/ApiContext'
 import { useAuth } from '../auth/authContext'
+import { DevPersonaList } from '../auth/DevPersonaList'
 import { SIGN_IN_START_FAILED, signInErrorMessage } from '../auth/signInErrors'
 import { AuthLayout } from '../layout/AuthLayout'
 
@@ -26,20 +27,23 @@ export function AdminSignInPage() {
   const { signIn, error } = useAuth()
   const { signInMethod } = useApi()
   const expa = signInMethod === 'expa'
+  const dev = signInMethod === 'dev'
   const [busy, setBusy] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
   const [searchParams] = useSearchParams()
   const callbackError = signInErrorMessage(searchParams.get('error'))
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (asEmail?: string) => {
     setBusy(true)
     setStartError(null)
     try {
       // Mock: the guard on this route then sends the person onward.
       // EXPA: the browser leaves for EXPA and comes back to /admin, signed in.
-      await signIn({ returnTo: '/admin' })
-    } catch {
-      setStartError(SIGN_IN_START_FAILED)
+      await signIn({ returnTo: '/admin', asEmail })
+    } catch (failure) {
+      // The dev sign-in refuses with the same reason as the EXPA callback.
+      const refused = failure instanceof Error && failure.message === 'not_allocated'
+      setStartError(refused ? signInErrorMessage('not_allocated') : SIGN_IN_START_FAILED)
     } finally {
       setBusy(false)
     }
@@ -66,9 +70,19 @@ export function AdminSignInPage() {
           {message}
         </Alert>
       )}
-      <Button variant="contained" size="large" fullWidth onClick={handleSignIn} disabled={busy}>
-        {expa ? 'Sign in with EXPA' : 'Sign in'}
-      </Button>
+      {dev ? (
+        <DevPersonaList busy={busy} onPick={(email) => handleSignIn(email)} />
+      ) : (
+        <Button
+          variant="contained"
+          size="large"
+          fullWidth
+          onClick={() => handleSignIn()}
+          disabled={busy}
+        >
+          {expa ? 'Sign in with EXPA' : 'Sign in'}
+        </Button>
+      )}
     </AuthLayout>
   )
 }

@@ -25,7 +25,9 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -63,6 +65,20 @@ class AttributeEntityType(enum.StrEnum):
     MEMBERSHIP = "membership"
 
 
+class MetricAggregation(enum.StrEnum):
+    """How a KPI's values combine when several records are rolled up into one
+    number (several weeks, several members). MVP task 1.2, docs/data-model.md.
+
+    - `SUM`: add them up. Counts: contacts, calls, meetings. The default.
+    - `AVERAGE`: their mean. Scores and durations: NPS, process time.
+    - `LATEST`: the most recent one. Balances and sizes: cash at bank, HR size.
+    """
+
+    SUM = "sum"
+    AVERAGE = "average"
+    LATEST = "latest"
+
+
 class Attribute(Base):
     """One catalog row per custom field or KPI. `key` is the stable
     machine-readable identifier code refers to; `label` and `validation` are
@@ -92,6 +108,12 @@ class Attribute(Base):
         )
     )
     unit: Mapped[str | None] = mapped_column(String, nullable=True)
+    # KPIs only: the heading the Tracking grid groups the metric under, e.g.
+    # "Events" or "Outreach". Null = no heading (shown last, under "Other").
+    category: Mapped[str | None] = mapped_column(String, nullable=True)
+    # "What counts": one or two sentences shown to whoever records the metric, so
+    # everyone counts the same thing (e.g. what an exchange chat is). Optional.
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     # List of allowed strings when data_type = ENUM, e.g. ["XS", "S", "M", "L"].
     enum_options: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     # Applied on write by app/repositories/attribute.py::validate_and_coerce —
@@ -103,6 +125,22 @@ class Attribute(Base):
     # Null means it applies across every function.
     function_id: Mapped[int | None] = mapped_column(ForeignKey("function.id"), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # KPIs only: how values combine in rollups. Ignored for custom fields.
+    aggregation: Mapped[MetricAggregation] = mapped_column(
+        Enum(
+            MetricAggregation,
+            name="metricaggregation",
+            native_enum=False,
+            length=10,
+            create_constraint=True,
+        ),
+        default=MetricAggregation.SUM,
+        server_default=MetricAggregation.SUM.name,
+    )
+    # KPIs only: true when a smaller number is better (process times, broken
+    # exchanges). The Data page flips its "on track" label for these and leaves them out
+    # of the Productivity Score (docs/data-page.md). Seeded, like `aggregation`.
+    lower_is_better: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Provenance only — which term this attribute/KPI started being tracked in.
     # An FK to `term` (not a free-text field) so it stays consistent with every
     # other term-scoping column in the schema; never used to gate reads/writes.

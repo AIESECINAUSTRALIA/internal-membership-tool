@@ -5,7 +5,8 @@ import { useState } from 'react'
 
 import { useApi } from '../api/ApiContext'
 import { useReferenceData } from '../api/ReferenceDataContext'
-import type { AdminMembershipRow, CorrectMembershipInput, FunctionDef, Level, Position } from '../api/types'
+import type { AdminMembershipRow, CorrectMembershipInput, Level, Position } from '../api/types'
+import { functionsForPosition } from '../auth/permissions'
 import { AdminDialogFrame, type AdminDialogProps } from './AdminDialogFrame'
 
 const iso = (value: Dayjs | null) => (value && value.isValid() ? value.format('YYYY-MM-DD') : null)
@@ -14,11 +15,6 @@ const iso = (value: Dayjs | null) => (value && value.isValid() ? value.format('Y
  * the hierarchy rule (§3.4) and says so if a choice is above the admin's own rank. */
 function positionsFor(positions: Position[], level: Level | undefined): Position[] {
   return positions.filter((p) => p.level === level).sort((a, b) => a.rank - b.rank)
-}
-
-/** The President function goes with presidential positions only (see `Position.presidential`). */
-function functionsFor(functions: FunctionDef[], position: Position | undefined): FunctionDef[] {
-  return functions.filter((f) => f.active && f.presidentOnly === Boolean(position?.presidential))
 }
 
 function DateField({ label, value, onChange }: { label: string; value: Dayjs | null; onChange: (value: Dayjs | null) => void }) {
@@ -55,16 +51,23 @@ export function AssignMembershipDialog({
   const lc = lcs.find((l) => l.id === lcId)
   const positions = positionsFor(reference?.positions ?? [], lc?.type)
   const position = positions.find((p) => p.key === positionKey)
-  const functions = functionsFor(reference?.functions ?? [], position)
+  const functions = functionsForPosition(reference?.functions ?? [], position)
+  // Presidents have no function (Tech Lead, 2026-12-24): no Function field for them.
+  const needsFunction = position?.presidential !== true
   const isTransfer = lc !== undefined && currentLcIds.some((id) => id !== lc.id)
 
-  const canSubmit = lc !== undefined && position !== undefined && functionKey !== '' && iso(start) !== null && iso(end) !== null
+  const canSubmit =
+    lc !== undefined &&
+    position !== undefined &&
+    (functionKey !== '' || !needsFunction) &&
+    iso(start) !== null &&
+    iso(end) !== null
 
   const submit = async () => {
     const result = await api.assignMembership(personId, {
       lcId,
       positionKey,
-      functionKey,
+      functionKey: needsFunction ? functionKey : null,
       startDate: iso(start)!,
       endDate: iso(end)!,
     })
@@ -107,13 +110,15 @@ export function AssignMembershipDialog({
           </MenuItem>
         ))}
       </TextField>
-      <TextField select required label="Function" value={functionKey} disabled={!position} onChange={(e) => setFunctionKey(e.target.value)}>
-        {functions.map((f) => (
-          <MenuItem key={f.key} value={f.key}>
-            {f.label}
-          </MenuItem>
-        ))}
-      </TextField>
+      {needsFunction && (
+        <TextField select required label="Function" value={functionKey} disabled={!position} onChange={(e) => setFunctionKey(e.target.value)}>
+          {functions.map((f) => (
+            <MenuItem key={f.key} value={f.key}>
+              {f.label}
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
       <DateField label="Start date" value={start} onChange={setStart} />
       <DateField label="End date" value={end} onChange={setEnd} />
       {isTransfer && (
@@ -142,7 +147,9 @@ export function CorrectMembershipDialog({ membership, ...props }: AdminDialogPro
 
   const positions = positionsFor(reference?.positions ?? [], membership.lc.type)
   const position = positions.find((p) => p.key === positionKey)
-  const functions = functionsFor(reference?.functions ?? [], position)
+  const functions = functionsForPosition(reference?.functions ?? [], position)
+  // Presidents have no function (Tech Lead, 2026-12-24): no Function field for them.
+  const needsFunction = position?.presidential !== true
   // Keep the current function on the list even if it would not normally be offered.
   const functionOptions =
     membership.function && !functions.some((f) => f.key === membership.function!.key)
@@ -183,7 +190,7 @@ export function CorrectMembershipDialog({ membership, ...props }: AdminDialogPro
           const next = positions.find((p) => p.key === e.target.value)
           setPositionKey(e.target.value)
           // Keep the function if it still goes with the new position; otherwise clear it.
-          if (!functionsFor(reference?.functions ?? [], next).some((f) => f.key === functionKey)) setFunctionKey('')
+          if (!functionsForPosition(reference?.functions ?? [], next).some((f) => f.key === functionKey)) setFunctionKey('')
         }}
       >
         {positions.map((p) => (
@@ -192,16 +199,18 @@ export function CorrectMembershipDialog({ membership, ...props }: AdminDialogPro
           </MenuItem>
         ))}
       </TextField>
-      <TextField select label="Function" value={functionKey} onChange={(e) => setFunctionKey(e.target.value)}>
-        <MenuItem value="">
-          <em>No function</em>
-        </MenuItem>
-        {functionOptions.map((f) => (
-          <MenuItem key={f.key} value={f.key}>
-            {f.label}
+      {needsFunction && (
+        <TextField select label="Function" value={functionKey} onChange={(e) => setFunctionKey(e.target.value)}>
+          <MenuItem value="">
+            <em>No function</em>
           </MenuItem>
-        ))}
-      </TextField>
+          {functionOptions.map((f) => (
+            <MenuItem key={f.key} value={f.key}>
+              {f.label}
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
       <DateField label="Start date" value={start} onChange={setStart} />
       <DateField label="End date" value={end} onChange={setEnd} />
     </AdminDialogFrame>
