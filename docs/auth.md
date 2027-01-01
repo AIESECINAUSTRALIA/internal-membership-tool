@@ -382,13 +382,18 @@ lasts until it expires (`SESSION_TTL_HOURS`) or they choose **Sign out**.
    out of other AIESEC sites that use the same EXPA login in that browser.
 
 The window goes to `GET /api/v1/auth/expa-sign-out`, which sends it to EXPA's own sign-out page
-(`/users/sign_out`). It has to be a window: EXPA can't send people back to us, and browsers
-hold back EXPA's cookie if its page is loaded hidden inside ours.
+(`/users/sign_out`). It has to be a window: we can't rely on EXPA to send people back to us, and
+browsers hold back EXPA's cookie if its page is loaded hidden inside ours.
+
+Once EXPA has answered, the window shows either EXPA's site or **our own sign-in page** (seen on
+dev, 2027-01-02). Our app closes it in both cases. If it stays open, EXPA didn't answer within
+15 seconds or our backend returned an error, and the window shows which.
 
 **If the browser blocks the window,** the person is signed out of our app only. The sign-in page
 says so, and **Use a different account** there does the EXPA part in a new tab
-(`frontend/src/auth/UseDifferentAccount.tsx`). That link is also for anyone who finds the
-browser already signed in to EXPA as someone else.
+(`frontend/src/auth/UseDifferentAccount.tsx`). That link also appears after a failed sign-in, for
+someone whose browser picked the wrong EXPA account. The normal sign-in page doesn't show it: if
+you find yourself in someone else's account, choose **Sign out**.
 
 **If this stops working,** check EXPA's sign-out address first. We found it by trying it, and
 EXPA's developer guides don't mention it. If someone used EXPA's Google button, Google may
