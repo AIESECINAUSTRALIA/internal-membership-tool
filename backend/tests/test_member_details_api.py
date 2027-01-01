@@ -316,7 +316,7 @@ def test_detail_of_a_peer_offers_no_edit(world: tuple[TestClient, World]) -> Non
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"endDate": "2026-12-01"}, "ask an admin"),
+        ({"endDate": "2026-10-01"}, "ask an admin"),
         ({"startDate": "2027-01-01", "endDate": "2027-06-30"}, "in the future"),
     ],
 )
@@ -327,8 +327,8 @@ def test_edit_details_cannot_end_or_postpone_a_current_membership(
     message: str,
 ) -> None:
     """Members page only lists current members: a past end or a future start would
-    hide them where the LCVP can't undo it (final review, 2026-12-22). This only holds
-    while today is inside the fixture's 2026 dates, as the other tests assume."""
+    hide them where the LCVP can't undo it (final review, 2026-12-22). "Today" is
+    15 October 2026 in every test (conftest.py)."""
     client, w = world
     m = w.m_bnm_no_team
     before = _snapshot(db_session, m)
